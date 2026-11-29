@@ -9,4 +9,4 @@ name: CI
 
 jobs:
   ci:
-    uses: bumuellp/lights-camera-bum-action/.github/workflows/ci.yml@79d457390a2d0e660efa4a1f2712966dc4d05854  # v1.18.0
+    uses: bumuellp/lights-camera-bum-action/.github/workflows/ci.yml@e13ffa1fb937ece0ff0fb24c0d9b538b80c3de2e # v1.11.1
