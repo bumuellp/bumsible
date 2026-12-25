@@ -43,8 +43,8 @@
         (['--node-ip=' ~ k3s_node_ip] if (k3s_node_ip | length > 0) else [])
         + (['--node-external-ip=' ~ k3s_node_external_ip] if (k3s_node_external_ip | length > 0) else [])
         + (['--flannel-iface=' ~ k3s_flannel_iface] if (k3s_flannel_iface | length > 0) else [])
-        + (k3s_node_taints | map('regex_replace', '^(.*)$', '--node-taint=\\1') | list)
-        + (k3s_node_labels | map('regex_replace', '^(.*)$', '--node-label=\\1') | list)
+        + (k3s_node_taints | map('regex_replace', '^', '--node-taint=') | list)
+        + (k3s_node_labels | map('regex_replace', '^', '--node-label=') | list)
         + k3s_extra_args
       }}
 
