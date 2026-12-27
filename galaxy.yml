@@ -1,7 +1,7 @@
 ---
 namespace: bumuellp
 name: bumsible
-version: 0.1.0
+version: 2.0.0
 readme: README.md
 authors:
   - Patrick Bumueller
@@ -21,6 +21,8 @@ repository: https://github.com/bumuellp/bumsible
 issues: https://github.com/bumuellp/bumsible/issues
 build_ignore:
   - .git
+  - .ansible
+  - .ansible-lint
   - .github
   - .pre-commit-config.yaml
   - .yamllint.yml

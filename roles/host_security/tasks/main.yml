@@ -2,8 +2,8 @@
 - name: Guard against SSH lockout when password auth is disabled
   ansible.builtin.assert:
     that:
-      - (allow_password_auth | bool) or (ssh_public_keys | length > 0)
-    fail_msg: "Refusing to disable password authentication when ssh_public_keys is empty."
+      - (host_security_allow_password_auth | bool) or (host_security_ssh_public_keys | length > 0)
+    fail_msg: "Refusing to disable password authentication when host_security_ssh_public_keys is empty."
 
 - name: Ensure security packages are installed (Debian/Ubuntu)
   ansible.builtin.apt:
@@ -21,15 +21,15 @@
 
 - name: Create restricted SSH login user if distinct from admin user
   ansible.builtin.user:
-    name: "{{ login_user }}"
+    name: "{{ host_security_login_user }}"
     shell: /bin/bash
     create_home: true
     state: present
-  when: login_user != admin_user
+  when: host_security_login_user != host_security_admin_user
 
 - name: Create administrator user
   ansible.builtin.user:
-    name: "{{ admin_user }}"
+    name: "{{ host_security_admin_user }}"
     shell: /bin/bash
     groups: "{{ host_security_sudo_group }}"
     append: true
@@ -41,13 +41,16 @@
     user: "{{ item.0 }}"
     key: "{{ item.1 }}"
     state: present
-  loop: "{{ (([login_user] + ([admin_user] if (ssh_allow_admin_login | bool) else [])) | unique) | product(ssh_public_keys) | list }}"
-  when: ssh_public_keys | length > 0
+  loop: >-
+    {{ (([host_security_login_user]
+    + ([host_security_admin_user] if (host_security_ssh_allow_admin_login | bool) else [])) | unique)
+    | product(host_security_ssh_public_keys) | list }}
+  when: host_security_ssh_public_keys | length > 0
 
 - name: Configure sudoers policy for administrator user
   ansible.builtin.copy:
-    dest: "/etc/sudoers.d/{{ admin_user }}"
-    content: "{{ admin_user }} ALL=(ALL:ALL) {{ 'NOPASSWD:ALL' if (admin_sudo_nopasswd | bool) else 'ALL' }}\n"
+    dest: "/etc/sudoers.d/{{ host_security_admin_user }}"
+    content: "{{ host_security_admin_user }} ALL=(ALL:ALL) {{ 'NOPASSWD:ALL' if (host_security_admin_sudo_nopasswd | bool) else 'ALL' }}\n"
     mode: "0440"
     validate: "visudo -cf %s"
 
