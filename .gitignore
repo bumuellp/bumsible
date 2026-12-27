@@ -3,6 +3,7 @@ node_modules/
 npm-debug.log*
 
 # Tooling and caches
+.ansible/
 .cache/
 .pre-commit/
 

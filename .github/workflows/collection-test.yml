@@ -19,5 +19,5 @@ jobs:
       playbooks-glob: "playbooks/*.yml tests/*playbook*.yml"
       inventory: "tests/inventory.ini"
       galaxy-file: "galaxy.yml"
-      run-lint: false
+      run-lint: true
       cache: true

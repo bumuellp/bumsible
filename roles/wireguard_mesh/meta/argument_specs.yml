@@ -5,7 +5,7 @@ argument_specs:
     options:
       wireguard_mesh_port:
         type: int
-        description: UDP listen port for hosts exposing wireguard_public_endpoint.
+        description: UDP listen port for hosts exposing wireguard_mesh_public_endpoint.
       wireguard_mesh_mtu:
         type: int
         description: Interface MTU for the WireGuard tunnel.
@@ -24,10 +24,10 @@ argument_specs:
       wireguard_mesh_manage_kernel_module:
         type: bool
         description: Whether to load and persist the wireguard kernel module.
-      wireguard_ip:
+      wireguard_mesh_ip:
         type: str
         required: true
         description: Per-host IPv4 address assigned to the WireGuard interface.
-      wireguard_public_endpoint:
+      wireguard_mesh_public_endpoint:
         type: str
         description: Optional public host:port endpoint for peers reachable over WAN.

@@ -76,10 +76,10 @@
 - name: Verify all WireGuard mesh peers have required inventory and key facts
   ansible.builtin.assert:
     that:
-      - hostvars[item]['wireguard_ip'] is defined
+      - hostvars[item]['wireguard_mesh_ip'] is defined
       - hostvars[item]['wireguard_mesh_public_key'] is defined
     fail_msg: >-
-      Peer {{ item }} is missing wireguard_ip or wireguard_mesh_public_key;
+      Peer {{ item }} is missing wireguard_mesh_ip or wireguard_mesh_public_key;
       ensure wireguard_mesh runs against all {{ wireguard_mesh_group }} hosts in the same play.
   loop: "{{ groups[wireguard_mesh_group] }}"
 

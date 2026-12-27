@@ -10,8 +10,10 @@ Add `bumuellp.bumsible` to your `requirements.yml`:
 collections:
   - name: https://github.com/bumuellp/bumsible.git
     type: git
-    version: main
+    version: v2.0.0
 ```
+
+Pin a release tag, because a new major version can rename variables. The [changelog](CHANGELOG.md) lists the breaking changes.
 
 Install with:
 
@@ -59,5 +61,5 @@ In `k3s_cluster`, the pre-hook runs on the first play (`k3s_cluster` node prepar
 ### Access patterns for restricted login users
 
 - **Jump hosts**: set `ansible_ssh_common_args='-o ProxyJump=user@bastion:port'` in inventory; no playbook changes needed.
-- **Login user without sudo**: set `ansible_become_method=su` (and `ansible_become_user=root`) for those hosts and supply the root password via `-K` or Ansible Vault. Alternatively, set `ssh_allow_admin_login=true` and connect as `admin_user` with `sudo`.
+- **Login user without sudo**: set `ansible_become_method=su` (and `ansible_become_user=root`) for those hosts and supply the root password via `-K` or Ansible Vault. Alternatively, set `host_security_ssh_allow_admin_login=true` and connect as `host_security_admin_user` with `sudo`.
 - **Boolean variables in INI inventories**: use `True`/`False`, because lowercase `true`/`false` are parsed as strings.
