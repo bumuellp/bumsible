@@ -1,0 +1,15 @@
+# Configuration for {{ item }}, without its private key (managed by bumuellp.bumsible).
+# wg-quick reads the key from /etc/wireguard/<name of this file on the client>.key
+[Interface]
+Address = {{ hostvars[item]['wireguard_mesh_ip'] }}/32
+MTU = {{ wireguard_mesh_mtu }}
+PostUp = wg set %i private-key /etc/wireguard/%i.key
+{% for server in groups[wireguard_mesh_group] if hostvars[server]['wireguard_mesh_public_endpoint'] | default('') | length > 0 %}
+
+[Peer]
+# Peer: {{ server }}
+PublicKey = {{ hostvars[server]['wireguard_mesh_public_key'] }}
+AllowedIPs = {{ hostvars[server]['wireguard_mesh_ip'] }}/32
+Endpoint = {{ hostvars[server]['wireguard_mesh_public_endpoint'] }}
+PersistentKeepalive = {{ wireguard_mesh_persistent_keepalive }}
+{% endfor %}

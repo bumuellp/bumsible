@@ -1,4 +1,28 @@
 ---
+- name: Verify WireGuard mesh inventory group is defined and non-empty
+  ansible.builtin.assert:
+    that:
+      - groups[wireguard_mesh_group] is defined
+      - groups[wireguard_mesh_group] | length > 0
+    fail_msg: >-
+      Inventory group '{{ wireguard_mesh_group }}' is missing or empty;
+      set wireguard_mesh_group to a populated inventory group.
+
+# WireGuard doesn't start with a broken key or address, and the second of two equal ones cuts off the first
+- name: Verify the clients and all addresses before anything is changed
+  ansible.builtin.assert:
+    that:
+      - client_keys | reject('match', '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$') | length == 0
+      - client_keys | unique | length == client_keys | length
+      - ips | reject('match', '^((25[0-5]|2[0-4]\\d|1?\\d?\\d)(\\.(?!$)|$)){4}$') | length == 0
+      - ips | unique | length == ips | length
+    fail_msg: >-
+      Every host in {{ wireguard_mesh_group }} needs its own wireguard_mesh_ip, and every host in
+      {{ wireguard_mesh_clients_group }} its own wireguard_mesh_public_key.
+  vars:
+    client_keys: "{{ wireguard_mesh_clients | map('extract', hostvars) | map(attribute='wireguard_mesh_public_key', default='') }}"
+    ips: "{{ groups[wireguard_mesh_group] | map('extract', hostvars) | map(attribute='wireguard_mesh_ip', default='') }}"
+
 - name: Ensure WireGuard tools are installed on Debian-family hosts
   ansible.builtin.apt:
     name: wireguard-tools
@@ -64,15 +88,6 @@
     wireguard_mesh_public_key: "{{ wireguard_mesh_public_key_raw.content | b64decode | trim }}"
   no_log: true
 
-- name: Verify WireGuard mesh inventory group is defined and non-empty
-  ansible.builtin.assert:
-    that:
-      - groups[wireguard_mesh_group] is defined
-      - groups[wireguard_mesh_group] | length > 0
-    fail_msg: >-
-      Inventory group '{{ wireguard_mesh_group }}' is missing or empty;
-      set wireguard_mesh_group to a populated inventory group.
-
 - name: Verify all WireGuard mesh peers have required inventory and key facts
   ansible.builtin.assert:
     that:
@@ -80,8 +95,34 @@
       - hostvars[item]['wireguard_mesh_public_key'] is defined
     fail_msg: >-
       Peer {{ item }} is missing wireguard_mesh_ip or wireguard_mesh_public_key;
-      ensure wireguard_mesh runs against all {{ wireguard_mesh_group }} hosts in the same play.
+      ensure wireguard_mesh runs against all {{ wireguard_mesh_group }} hosts in the same play,
+      or set wireguard_mesh_public_key in the inventory.
   loop: "{{ groups[wireguard_mesh_group] }}"
+
+- name: Look up the address this run comes from
+  ansible.builtin.command: printenv SSH_CONNECTION
+  become: false
+  changed_when: false
+  check_mode: false
+  failed_when: false # there is none without SSH
+  register: wireguard_mesh_ssh_connection
+
+- name: Look up the peers of the running tunnel
+  ansible.builtin.command: wg show {{ wireguard_mesh_interface }} allowed-ips
+  changed_when: false
+  check_mode: false
+  failed_when: false # it doesn't run yet on the first run
+  register: wireguard_mesh_running_peers
+
+- name: Verify that this run doesn't cut its own connection
+  ansible.builtin.assert:
+    that: own_peer | difference(wireguard_mesh_peer_lines) | length == 0
+    fail_msg: >-
+      The inventory has another key or address for the computer you are using, so this run would lock you out.
+      Run it from another computer, or without the tunnel.
+  vars:
+    own_address: "{{ (wireguard_mesh_ssh_connection.stdout.split() + ['none']) | first }}"
+    own_peer: "{{ wireguard_mesh_running_peers.stdout_lines | select('search', '\t' ~ (own_address | regex_escape) ~ '/32$') }}"
 
 - name: Deploy WireGuard mesh interface configuration
   ansible.builtin.template:
@@ -96,3 +137,20 @@
     name: "wg-quick@{{ wireguard_mesh_interface }}"
     enabled: true
     state: started
+
+# If a run is interrupted before the restart, the next run has nothing to change and would not restart it either
+- name: Compare the running tunnel with the inventory
+  ansible.builtin.command: wg show {{ wireguard_mesh_interface }} allowed-ips
+  register: wireguard_mesh_running_peers
+  changed_when: wireguard_mesh_running_peers.stdout_lines | sort != wireguard_mesh_peer_lines | sort
+  notify: Restart wireguard_mesh
+
+- name: Write the configuration for every client
+  ansible.builtin.template:
+    src: client.conf.j2
+    dest: "{{ wireguard_mesh_client_config_dir }}/wireguard-{{ item }}.conf"
+    mode: "0644" # it contains no private key
+  loop: "{{ wireguard_mesh_clients }}"
+  delegate_to: localhost
+  become: false
+  run_once: true # noqa: run-once[task]

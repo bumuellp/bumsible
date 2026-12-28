@@ -1,0 +1,7 @@
+---
+wireguard_mesh_clients: "{{ groups[wireguard_mesh_clients_group] | default([]) | intersect(groups[wireguard_mesh_group]) }}"
+wireguard_mesh_peers: "{{ groups[wireguard_mesh_group] | difference([inventory_hostname]) }}"
+wireguard_mesh_peer_keys: "{{ wireguard_mesh_peers | map('extract', hostvars, 'wireguard_mesh_public_key') }}"
+wireguard_mesh_peer_ips: "{{ wireguard_mesh_peers | map('extract', hostvars, 'wireguard_mesh_ip') }}"
+# Written like the output of "wg show <interface> allowed-ips"
+wireguard_mesh_peer_lines: "{{ wireguard_mesh_peer_keys | zip(wireguard_mesh_peer_ips | map('regex_replace', '$', '/32')) | map('join', '\t') }}"

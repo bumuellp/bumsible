@@ -27,3 +27,18 @@
     reload: true
   loop: "{{ linux_baseline_sysctls | dict2items }}"
   when: linux_baseline_sysctls | length > 0
+
+- name: Install automatic security updates on Debian-family hosts
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+  when: linux_baseline_automatic_updates | bool and ansible_facts['os_family'] == 'Debian'
+
+- name: Switch automatic security updates on
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    mode: "0644"
+  when: linux_baseline_automatic_updates | bool and ansible_facts['os_family'] == 'Debian'

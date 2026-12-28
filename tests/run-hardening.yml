@@ -1,0 +1,12 @@
+---
+- name: Harden a container
+  hosts: all
+  roles:
+    - role: bumuellp.bumsible.host_security
+      vars:
+        host_security_manage_ufw: true # off in containers by default
+        host_security_ssh_public_keys:
+          - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA test
+    - role: bumuellp.bumsible.linux_baseline
+      vars:
+        linux_baseline_automatic_updates: true

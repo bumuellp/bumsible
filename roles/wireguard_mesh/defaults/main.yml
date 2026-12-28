@@ -7,6 +7,11 @@ wireguard_mesh_subnet_prefix: 24
 wireguard_mesh_persistent_keepalive: 25
 wireguard_mesh_interface: wg0
 wireguard_mesh_group: wireguard_mesh
+# Members of the mesh that Ansible doesn't manage, such as laptops. Each needs wireguard_mesh_ip and
+# wireguard_mesh_public_key in the inventory, and gets a configuration file in this folder.
+wireguard_mesh_clients_group: wireguard_mesh_clients
+wireguard_mesh_client_config_dir: "{{ inventory_dir }}"
+wireguard_mesh_client_interface: "{{ wireguard_mesh_interface }}"
 wireguard_mesh_manage_kernel_module: >-
   {{ (ansible_facts['virtualization_type'] | default(''))
   not in ['lxc', 'lxd', 'docker', 'podman', 'container'] }}

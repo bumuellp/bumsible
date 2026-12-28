@@ -1,0 +1,19 @@
+---
+- name: "Try {{ way.user ~ '@' ~ way.host }}"
+  ansible.builtin.wait_for_connection:
+    connect_timeout: 5
+    timeout: 5
+  vars:
+    ansible_host: "{{ way.host }}"
+    ansible_user: "{{ way.user }}"
+    ansible_port: "{{ way.port }}"
+  when: bumsible_way is not defined
+  register: attempt
+  failed_when: false
+
+- name: Remember the first way that works
+  ansible.builtin.set_fact:
+    bumsible_way: "{{ way }}"
+  when:
+    - bumsible_way is not defined
+    - attempt.msg is not defined # the reason of a failure

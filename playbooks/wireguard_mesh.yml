@@ -1,6 +1,6 @@
 ---
 - name: Configure full-mesh WireGuard across target hosts
-  hosts: "{{ target_hosts | default('wireguard_mesh') }}"
+  hosts: "{{ target_hosts | default('wireguard_mesh:!wireguard_mesh_clients') }}"
   become: true
   gather_facts: true
   pre_tasks:

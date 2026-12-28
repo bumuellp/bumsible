@@ -2,6 +2,7 @@
 host_security_admin_user: admin
 host_security_login_user: ops
 host_security_admin_sudo_nopasswd: true
+host_security_admin_password_hash: ""
 host_security_ssh_port: 22
 host_security_ssh_public_keys: []
 host_security_allow_password_auth: false
@@ -13,6 +14,8 @@ host_security_manage_ufw: >-
   not in ['lxc', 'lxd', 'docker', 'podman', 'container']) }}
 host_security_sudo_group: >-
   {{ 'sudo' if (ansible_facts['os_family'] | default('Debian')) == 'Debian' else 'wheel' }}
+# With an interface such as wg0, UFW allows SSH only there, whatever the public ports say
+host_security_ssh_interface: ""
 host_security_ufw_public_ports:
   - port: "{{ host_security_ssh_port }}"
     proto: tcp

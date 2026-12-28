@@ -13,3 +13,6 @@ argument_specs:
       linux_baseline_sysctls:
         type: dict
         description: Mapping of sysctl parameter names to string values.
+      linux_baseline_automatic_updates:
+        type: bool
+        description: Whether security updates are installed automatically (Debian family only).

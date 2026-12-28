@@ -1,0 +1,7 @@
+---
+# Whose password is needed to become root, empty if none is
+host_security_root_user: >-
+  {{ '' if (host_security_permit_root_login | bool)
+  else 'root' if (ansible_become_method | default('sudo')) == 'su'
+  else '' if (host_security_admin_sudo_nopasswd | bool)
+  else host_security_admin_user }}

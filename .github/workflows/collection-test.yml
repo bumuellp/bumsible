@@ -14,10 +14,19 @@ permissions:
 
 jobs:
   ansible-test:
-    uses: bumuellp/lights-camera-bum-action/.github/workflows/ansible-test.yml@999af2f1b66856faf63ba3699759456e79be63b9  # v1.23.0
+    uses: bumuellp/lights-camera-bum-action/.github/workflows/ansible-test.yml@82a3f9a5619b7ceaf88995761ebd124113f2d61b # until v1.24.0 is released
     with:
       playbooks-glob: "playbooks/*.yml tests/*playbook*.yml"
       inventory: "tests/inventory.ini"
       galaxy-file: "galaxy.yml"
       run-lint: false
+      container-playbooks-glob: "tests/run-*.yml"
       cache: true
+
+  ssh-through-wireguard:
+    name: SSH Through WireGuard
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: tests/ssh-through-wireguard.sh

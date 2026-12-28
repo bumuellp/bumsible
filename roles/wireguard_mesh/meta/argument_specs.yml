@@ -21,6 +21,17 @@ argument_specs:
       wireguard_mesh_group:
         type: str
         description: Inventory group name containing all WireGuard mesh peers.
+      wireguard_mesh_clients_group:
+        type: str
+        description: >-
+          Inventory group with the members of the mesh that Ansible doesn't manage, such as laptops.
+          They need wireguard_mesh_public_key in the inventory.
+      wireguard_mesh_client_config_dir:
+        type: str
+        description: Local folder for the configuration files of the clients, without private keys.
+      wireguard_mesh_client_interface:
+        type: str
+        description: Name of the tunnel on the clients. Only used in the instructions of ssh_through_wireguard.
       wireguard_mesh_manage_kernel_module:
         type: bool
         description: Whether to load and persist the wireguard kernel module.
@@ -31,3 +42,8 @@ argument_specs:
       wireguard_mesh_public_endpoint:
         type: str
         description: Optional public host:port endpoint for peers reachable over WAN.
+      wireguard_mesh_public_key:
+        type: str
+        description: >-
+          Public key of a host that is not part of the play, such as a client. Hosts in the play create
+          their key themselves.
