@@ -165,7 +165,7 @@
         results="$(mktemp -d)"
         for port in {{ [22, host_security_ssh_port | int] | unique | join(' ') }}; do
           for family in -4 -6; do
-            ssh-keyscan "$family" -T 5 -p "$port" {{ addresses | map('quote') | join(' ') }} >"$results/$port$family" &
+            ssh-keyscan -T 5 "$family" -p "$port" {{ addresses | map('quote') | join(' ') }} >"$results/$port$family" &
           done
         done
         wait

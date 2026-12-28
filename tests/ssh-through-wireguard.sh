@@ -74,7 +74,8 @@ cat >"$work/group_vars/servers.yml" <<-EOF
 EOF
 # The laptop is the computer that runs the playbook, so its look at the public address starts there, too
 mkdir "$work/bin"
-printf '#!/bin/sh\nexec docker exec %s ssh-keyscan "$@"\n' "$laptop" >"$work/bin/ssh-keyscan"
+# It waits one second for closed ports instead of five
+printf '#!/bin/sh\nshift 2\nexec docker exec %s ssh-keyscan -T 1 "$@"\n' "$laptop" >"$work/bin/ssh-keyscan"
 chmod +x "$work/bin/ssh-keyscan"
 export PATH="$work/bin:$PATH"
 
