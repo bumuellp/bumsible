@@ -37,7 +37,9 @@ docker run -d --name "$laptop" --network "$name" --cap-add NET_ADMIN --memory 25
 public="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name")"
 
 ssh-keygen -q -t ed25519 -N '' -f "$work/ssh"
-docker exec -i "$name" sh -c 'mkdir -p -m 700 /root/.ssh && cat >/root/.ssh/authorized_keys' <"$work/ssh.pub"
+# Some providers don't allow a login as root
+docker exec -i "$name" sh -c 'useradd -m debian && echo "debian ALL=(ALL) NOPASSWD:ALL" >/etc/sudoers.d/debian &&
+	mkdir ~debian/.ssh && cat >~debian/.ssh/authorized_keys && chown -R debian: ~debian/.ssh' <"$work/ssh.pub"
 echo test-password >"$work/password"
 
 new_laptop_key() {
@@ -107,7 +109,8 @@ only_through_the_tunnel() {
 	if reachable "$public" 2222 || reachable "$public" 22; then fail "SSH is reachable without the tunnel"; fi
 }
 
-password=(-e "host_security_admin_password_hash=$(openssl passwd -6 -stdin <"$work/password")")
+first_user=(-e bumsible_first_user=debian)
+password=("${first_user[@]}" -e "host_security_admin_password_hash=$(openssl passwd -6 -stdin <"$work/password")")
 
 echo "Without a real key of a laptop, nothing is changed"
 inventory PUBLIC_KEY_OF_THE_LAPTOP
@@ -117,7 +120,7 @@ if on_server id admin 2>/dev/null; then fail "it has already changed something";
 echo "Without a password, nobody could become root: SSH stays open"
 key="$(new_laptop_key)"
 inventory "$key"
-playbook_refuses "admin has no password"
+playbook_refuses "admin has no password" "${first_user[@]}"
 reachable "$public" 22 || fail "SSH was closed"
 
 echo "The tunnel doesn't work: SSH stays open"
@@ -132,11 +135,12 @@ only_through_the_tunnel
 sshd="$(on_server sshd -T)" # not piped: grep would stop reading early, and that counts as an error here
 grep -qx 'passwordauthentication no' <<<"$sshd" || fail "SSH accepts passwords"
 grep -qx 'permitrootlogin no' <<<"$sshd" || fail "root can log in"
+grep -qx 'allowusers admin' <<<"$sshd" || fail "other users can log in"
 
 echo "The same command again comes through the tunnel and changes nothing"
 run_playbook
 grep -Eq 'changed=0 ' "$work/log" || fail "$(grep -B1 -A3 '^changed' "$work/log")"
-if grep -q 'Now start it on your computer' "$work/log"; then fail "it asks for a tunnel that is already running"; fi
+grep -A1 'Wait until the tunnel is started' "$work/log" | grep -q '^skipping' || fail "it asks for a tunnel that already runs"
 
 echo "A run was interrupted before it restarted the tunnel: the next one restarts it"
 removed="$(on_laptop sh -c 'wg genkey | wg pubkey')"

@@ -96,7 +96,7 @@ In `k3s_cluster`, the pre-hook runs on the first play (`k3s_cluster` node prepar
    ansible-playbook -i inventory.ini bumuellp.bumsible.ssh_through_wireguard
    ```
 
-   It tries the tunnel, then public SSH, then `root` on port 22 of a fresh server. On the first run, it waits in the middle until you have started the tunnel, and shows the commands. The configuration files `wireguard-<name>.conf` next to the inventory contain no private keys.
+   It tries the tunnel, then public SSH, then `root` on port 22 of a fresh server. If your provider uses another first login, add `-e bumsible_first_user=debian`. On the first run, it waits in the middle until you have started the tunnel, and shows the commands. The configuration files `wireguard-<name>.conf` next to the inventory contain no private keys.
 
 Good to know:
 
