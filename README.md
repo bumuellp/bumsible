@@ -61,7 +61,7 @@ In `k3s_cluster`, the pre-hook runs on the first play (`k3s_cluster` node prepar
 
 ### SSH only through WireGuard
 
-`ssh_through_wireguard` opens the tunnel, logs in through it, and only then closes public SSH. If anything fails before that, public SSH stays open. It needs UFW, so it doesn't work inside containers.
+`ssh_through_wireguard` opens the tunnel, logs in through it, and only then closes public SSH. If anything fails before that, public SSH stays open. At the end, it checks from your computer that SSH only answers in the tunnel. It needs UFW, so it doesn't work inside containers.
 
 1. **Create the key of your computer.** It never leaves the computer, only the public key that this prints goes into the inventory. `home` is the name of the tunnel and up to you:
 
@@ -90,7 +90,14 @@ In `k3s_cluster`, the pre-hook runs on the first play (`k3s_cluster` node prepar
    wireguard_mesh_clients
    ```
 
-3. **Run the playbook,** the first time and for every change:
+3. **Run the playbook.** The first run also sets a password for `host_security_admin_user`, which you choose here. It is for the web console of your provider, your way in if the tunnel breaks. SSH doesn't accept it.
+
+   ```bash
+   ansible-playbook -i inventory.ini bumuellp.bumsible.ssh_through_wireguard \
+     -e "host_security_admin_password_hash=$(openssl passwd -6)"
+   ```
+
+   Later, for every change:
 
    ```bash
    ansible-playbook -i inventory.ini bumuellp.bumsible.ssh_through_wireguard
@@ -100,7 +107,10 @@ In `k3s_cluster`, the pre-hook runs on the first play (`k3s_cluster` node prepar
 
 Good to know:
 
-- **Root needs a way, too.** With `host_security_admin_sudo_nopasswd=False`, add `-K` and set `host_security_admin_password_hash` on the first run (`openssl passwd -6`). The password also works in the web console of your provider, so it helps if the tunnel breaks.
+- **A password is required,** for root or the admin. If you have another way in without the tunnel, for example a rescue system, you can set `bumsible_no_console_login=True` instead.
+- **Sudo with a password:** set `host_security_admin_sudo_nopasswd=False` and add `-K`.
+- **Your own UFW rules:** the playbook sets the default for incoming traffic to deny, so every public service needs a rule, for example in `host_security_ufw_public_ports`. It only deletes the rule `allow 22/tcp` (or your SSH port). If another one still allows SSH, such as `allow OpenSSH`, it fails and tells you which one to delete.
+- **Check of the public address:** it needs `ssh-keyscan` and a direct connection, so run the playbook on the computer that has the tunnel. `ansible_host` has to be the public address or the one in the tunnel, not a name that leads into the tunnel.
 - **New computer:** add a line to `wireguard_mesh_clients` and run the playbook from the old one. The tunnel goes on meanwhile: it only restarts, for some seconds, if its own address or MTU changes. The playbook refuses to replace the key of the computer that it runs from.
 - **Lost key or broken tunnel:** log in to the web console and run `ufw allow 22/tcp`, or your SSH port. Then correct the inventory and run the playbook: it repairs the tunnel and closes the port again.
 - **Your own plays:** import the playbook first. Plays after it use the tunnel.

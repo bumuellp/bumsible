@@ -49,7 +49,8 @@ argument_specs:
         type: str
         description: >-
           Interface that UFW allows SSH on, for example wg0. The public rule for host_security_ssh_port
-          is removed. Empty for public SSH.
+          is removed. Other rules of your own stay, and so does the default of UFW for incoming traffic. The
+          playbook ssh_through_wireguard sets it to deny and checks the result. Empty for public SSH.
       host_security_ufw_public_ports:
         type: list
         elements: dict

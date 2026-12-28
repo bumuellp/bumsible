@@ -70,8 +70,14 @@ cat >"$work/group_vars/servers.yml" <<-EOF
 	host_security_login_user: admin
 	host_security_admin_sudo_nopasswd: false
 	host_security_ssh_public_keys: ["$(cat "$work/ssh.pub")"]
-	host_security_ufw_public_ports: []
+	host_security_ufw_public_ports: [{port: 51820, proto: udp}]
 EOF
+# The laptop is the computer that runs the playbook, so its look at the public address starts there, too
+mkdir "$work/bin"
+# It waits one second for closed ports instead of five
+printf '#!/bin/sh\nshift 2\nexec docker exec %s ssh-keyscan -T 1 "$@"\n' "$laptop" >"$work/bin/ssh-keyscan"
+chmod +x "$work/bin/ssh-keyscan"
+export PATH="$work/bin:$PATH"
 
 export ANSIBLE_PIPELINING=True                 # much faster
 downloaded="$HOME/.cache/bumsible-collections" # kept, because downloading them takes a minute
@@ -123,6 +129,11 @@ inventory "$key"
 playbook_refuses "admin has no password" "${first_user[@]}"
 reachable "$public" 22 || fail "SSH was closed"
 
+echo "Without a password, nobody could use the web console, even if sudo needs none"
+on_server sh -c 'ufw allow 22/tcp && ufw --force enable' >/dev/null # from now on, the tunnel needs a rule
+playbook_refuses "Neither root nor admin has a password" "${first_user[@]}" -e host_security_admin_sudo_nopasswd=true
+reachable "$public" 22 || fail "SSH was closed"
+
 echo "The tunnel doesn't work: SSH stays open"
 playbook_refuses "timed out waiting for ping" "${password[@]}"
 reachable "$public" 22 || fail "SSH was closed before the tunnel worked"
@@ -142,13 +153,15 @@ run_playbook
 grep -Eq 'changed=0 ' "$work/log" || fail "$(grep -B1 -A3 '^changed' "$work/log")"
 grep -A1 'Wait until the tunnel is started' "$work/log" | grep -q '^skipping' || fail "it asks for a tunnel that already runs"
 
-echo "A run was interrupted before it restarted the tunnel: the next one restarts it"
+echo "A run was interrupted before it restarted the tunnel and reloaded sshd: the next one does both"
+on_server touch /etc/ssh/sshd_config.d/00-bumsible-hardening.conf
 removed="$(on_laptop sh -c 'wg genkey | wg pubkey')"
 on_server wg set wg0 peer "$removed" allowed-ips 10.200.0.9/32
 on_server ip link set wg0 mtu 1300
 run_playbook
 on_server ip link show wg0 | grep -q ' mtu 1420 ' || fail "the tunnel has the old MTU"
 if on_server wg show wg0 peers | grep -q "$removed"; then fail "a removed laptop can still connect"; fi
+[ -z "$(on_server find /etc/ssh/sshd_config.d -name '00-*' -newer /run/sshd.pid)" ] || fail "sshd was not reloaded"
 
 echo "A second laptop, with an address that needs a route: the tunnel goes on without a restart"
 interface="$(on_server cat /sys/class/net/wg0/ifindex)" # a restart creates a new one
@@ -176,10 +189,15 @@ on_server wg show wg0 allowed-ips | grep -q "^$key" || fail "the key was replace
 echo "Lost key: without a way in, the playbook explains what to do"
 on_laptop sh -c 'wg-quick down home && wg-quick up home' >/dev/null 2>&1
 playbook_refuses "ufw allow 2222/tcp"
+grep -q "admin@$public: .*timed out" "$work/log" || fail "it doesn't say why the login failed"
 
 echo "SSH is opened in the web console: the same command repairs the tunnel and closes SSH"
-on_server ufw allow 2222/tcp >/dev/null
-run_playbook
+on_server sh -c 'ufw allow 2222/tcp && ufw default allow incoming' >/dev/null
+# It doesn't delete rules that may have another purpose, but it notices them
+on_server sh -c 'ufw allow from 192.0.2.7 to any port 2222 && ufw allow 2000:3000/tcp' >/dev/null
+playbook_refuses "still possible without it (it answers at \[$public\]:2222)"
+grep -q 'ufw delete allow from 192.0.2.7 to any port 2222\.' "$work/log" || fail "it doesn't say which rule to delete"
+on_server sh -c 'ufw delete allow from 192.0.2.7 to any port 2222 && ufw delete allow 2000:3000/tcp' >/dev/null
 only_through_the_tunnel
 [ "$(on_server wg show wg0 allowed-ips | cut -f1)" = "$new" ] || fail "the old keys still work"
 
