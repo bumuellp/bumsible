@@ -12,6 +12,11 @@ argument_specs:
       host_security_admin_sudo_nopasswd:
         type: bool
         description: Whether host_security_admin_user is granted passwordless sudo.
+      host_security_admin_password_hash:
+        type: str
+        description: >-
+          Optional password hash for host_security_admin_user, for example from "openssl passwd -6".
+          Without it, the password stays as it is.
       host_security_ssh_port:
         type: int
         description: SSH daemon listening port.
@@ -40,6 +45,11 @@ argument_specs:
       host_security_manage_ufw:
         type: bool
         description: Effective flag controlling UFW configuration (skipped inside containers by default).
+      host_security_ssh_interface:
+        type: str
+        description: >-
+          Interface that UFW allows SSH on, for example wg0. The public rule for host_security_ssh_port
+          is removed. Empty for public SSH.
       host_security_ufw_public_ports:
         type: list
         elements: dict

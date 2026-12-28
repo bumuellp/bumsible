@@ -1,0 +1,122 @@
+---
+# Makes servers reachable over SSH only through WireGuard. Public SSH stays open until a login through
+# the tunnel has worked. Afterwards, the connection variables of the hosts are set, so that plays
+# imported after this one use the tunnel, too. See README.md.
+- name: Find a way in
+  hosts: &servers "{{ target_hosts | default('wireguard_mesh:!wireguard_mesh_clients') }}"
+  gather_facts: false
+  become: false
+  vars:
+    public_address: "{{ ansible_host | default(inventory_hostname) }}"
+    login_user: "{{ host_security_login_user | default('ops') }}"
+    ssh_port: "{{ host_security_ssh_port | default(22) }}"
+  tasks:
+    - name: Check the settings before anything is changed
+      ansible.builtin.assert:
+        that:
+          - wireguard_mesh_ip is defined
+          - wireguard_mesh_public_endpoint is defined
+          - host_security_ssh_interface | default('') == wireguard_mesh_interface | default('wg0')
+          - groups[wireguard_mesh_clients_group | default('wireguard_mesh_clients')] | default([]) | length > 0
+        fail_msg: >-
+          Every server needs wireguard_mesh_ip, wireguard_mesh_public_endpoint and
+          host_security_ssh_interface={{ wireguard_mesh_interface | default('wg0') }}, and your computer
+          has to be in the group wireguard_mesh_clients.
+
+    - name: Expect the same host key at both addresses
+      ansible.builtin.set_fact:
+        ansible_ssh_common_args: "{{ ansible_ssh_common_args | default('') }} -o HostKeyAlias={{ inventory_hostname }}"
+
+    - name: Try the tunnel, then public SSH, then root on a fresh server
+      ansible.builtin.include_tasks: tasks/try_login.yml
+      loop:
+        - {host: "{{ wireguard_mesh_ip }}", user: "{{ login_user }}", port: "{{ ssh_port }}", tunnel: true}
+        - {host: "{{ public_address }}", user: "{{ login_user }}", port: "{{ ssh_port }}", tunnel: false}
+        - {host: "{{ public_address }}", user: root, port: 22, tunnel: false}
+      loop_control:
+        loop_var: way
+        label: "{{ way.user }}@{{ way.host }}"
+
+    - name: Check that one of them worked
+      ansible.builtin.assert:
+        that: bumsible_way is defined
+        fail_msg: >-
+          No login works. Is the tunnel running on your computer? If it is broken, open
+          port {{ ssh_port }} for TCP in the web console of the provider ("ufw allow {{ ssh_port }}/tcp"),
+          then run this again: it repairs the tunnel and closes the port.
+
+    - name: Use it from now on
+      ansible.builtin.set_fact:
+        ansible_host: "{{ bumsible_way.host }}"
+        ansible_user: "{{ bumsible_way.user }}"
+        ansible_port: "{{ bumsible_way.port }}"
+
+- name: Open the tunnel
+  hosts: *servers
+  become: true
+  force_handlers: true # otherwise a failed run would leave the old tunnel running
+  tasks:
+    - name: Set up WireGuard
+      ansible.builtin.import_role:
+        name: bumuellp.bumsible.wireguard_mesh
+
+    - name: Set up the user for the login through the tunnel
+      ansible.builtin.import_role:
+        name: bumuellp.bumsible.host_security
+        tasks_from: users.yml
+
+    - name: Check that UFW can close public SSH
+      ansible.builtin.assert:
+        that: host_security_manage_ufw | bool
+        fail_msg: UFW is off here, for example in a container, so public SSH would stay open.
+
+    # On a server with UFW from an earlier run, the tunnel may not be allowed yet
+    - name: Allow WireGuard in UFW
+      community.general.ufw:
+        rule: allow
+        port: "{{ wireguard_mesh_port | string }}"
+        proto: udp
+        comment: WireGuard
+      when: wireguard_mesh_port | string not in host_security_ufw_public_ports | map(attribute='port') | map('string')
+
+  post_tasks:
+    - name: Wait until the tunnel is started on your computer
+      ansible.builtin.pause:
+        prompt: |
+          The tunnel is ready on the server. Now start it on your computer, in another terminal.
+          NAME is the name of your computer in the inventory:
+
+          sudo install -m 600 {{ wireguard_mesh_client_config_dir }}/wireguard-NAME.conf /etc/wireguard/{{ wireguard_mesh_client_interface }}.conf
+          sudo wg-quick up {{ wireguard_mesh_client_interface }}
+
+          Then press Enter. Public SSH is only closed after a login through the tunnel has worked.
+          If it fails, start the same command again
+      when: ansible_play_hosts | map('extract', hostvars, ['bumsible_way', 'tunnel']) | reject | length > 0
+
+    - name: Log in through the tunnel from now on
+      ansible.builtin.set_fact:
+        ansible_host: "{{ wireguard_mesh_ip }}"
+        ansible_user: "{{ host_security_login_user }}"
+
+- name: Close public SSH
+  hosts: *servers
+  become: true
+  gather_facts: false # the last play did, and this one has to start with the login
+  force_handlers: true
+  pre_tasks:
+    - name: Check that the login through the tunnel works
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+  roles:
+    - role: bumuellp.bumsible.host_security
+  post_tasks:
+    - name: Use the hardened SSH port
+      ansible.builtin.set_fact:
+        ansible_port: "{{ host_security_ssh_port }}"
+
+    - name: Close the connection that was opened before the hardening
+      ansible.builtin.meta: reset_connection
+
+    - name: Check that a new login still works
+      ansible.builtin.wait_for_connection:
+        timeout: 60

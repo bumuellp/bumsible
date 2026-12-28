@@ -10,7 +10,7 @@ Add `bumuellp.bumsible` to your `requirements.yml`:
 collections:
   - name: https://github.com/bumuellp/bumsible.git
     type: git
-    version: v2.0.0
+    version: v2.1.0
 ```
 
 Pin a release tag, because a new major version can rename variables. The [changelog](CHANGELOG.md) lists the breaking changes.
@@ -25,9 +25,9 @@ ansible-galaxy collection install -r requirements.yml
 
 | Role | Purpose |
 | --- | --- |
-| `bumuellp.bumsible.host_security` | SSH hardening, admin/login user provisioning, and opt-in UFW firewall rules (auto-skipped inside containers). |
-| `bumuellp.bumsible.linux_baseline` | Baseline OS package installation and configurable kernel `sysctl` drop-ins. |
-| `bumuellp.bumsible.wireguard_mesh` | Full-mesh WireGuard (`wg0`) key generation, peer discovery across an inventory group, and conditional kernel module loading. |
+| `bumuellp.bumsible.host_security` | SSH hardening, admin/login user provisioning, and opt-in UFW firewall rules (auto-skipped inside containers), optionally with SSH on one interface only. |
+| `bumuellp.bumsible.linux_baseline` | Baseline OS package installation, configurable kernel `sysctl` drop-ins, and opt-in automatic security updates (Debian family). |
+| `bumuellp.bumsible.wireguard_mesh` | Full-mesh WireGuard (`wg0`) key generation, peer discovery across an inventory group, configuration files for clients such as laptops, and conditional kernel module loading. |
 | `bumuellp.bumsible.lxc_nested_containers` | Early-boot systemd unit inside LXC containers for `/dev/kmsg` -> `/dev/console` symlink, `mount --make-rshared /`, and optional device node inspection. |
 | `bumuellp.bumsible.k3s` | Unified K3s installer supporting `k3s_mode: server` and `k3s_mode: agent`, token discovery, optional `LimitMEMLOCK=infinity`, and kubeconfig fetch. |
 
@@ -39,6 +39,7 @@ You can import the collection's built-in playbooks directly from your infrastruc
 
 - `bumuellp.bumsible.harden_host` — applies `host_security` and `linux_baseline`.
 - `bumuellp.bumsible.wireguard_mesh` — configures `wireguard_mesh` across the `wireguard_mesh` group (or `-e target_hosts=...`).
+- `bumuellp.bumsible.ssh_through_wireguard` — makes servers reachable over SSH only through WireGuard, see [below](#ssh-only-through-wireguard).
 - `bumuellp.bumsible.k3s_cluster` — prepares `k3s_cluster` nodes (`linux_baseline` + `lxc_nested_containers`), bootstraps `k3s_servers`, and joins `k3s_agents`.
 
 Example composition in an infrastructure repo:
@@ -50,7 +51,7 @@ Example composition in an infrastructure repo:
 
 ### Optional pre/post hooks
 
-Each playbook accepts optional task files via extra vars, included in `pre_tasks` (after fact gathering, before roles) and `post_tasks`:
+The other playbooks accept optional task files via extra vars, included in `pre_tasks` (after fact gathering, before roles) and `post_tasks`:
 
 ```bash
 ansible-playbook bumuellp.bumsible.harden_host -e bumsible_pre_tasks_file=my_pre.yml -e bumsible_post_tasks_file=my_post.yml
@@ -58,8 +59,60 @@ ansible-playbook bumuellp.bumsible.harden_host -e bumsible_pre_tasks_file=my_pre
 
 In `k3s_cluster`, the pre-hook runs on the first play (`k3s_cluster` node preparation) and the post-hook runs on the final `k3s_cluster` play (covering both servers and agents).
 
+### SSH only through WireGuard
+
+`ssh_through_wireguard` opens the tunnel, logs in through it, and only then closes public SSH. If anything fails before that, public SSH stays open. It needs UFW, so it doesn't work inside containers.
+
+1. **Create the key of your computer.** It never leaves the computer, only the public key that this prints goes into the inventory. `home` is the name of the tunnel and up to you:
+
+   ```bash
+   sudo apt install wireguard-tools
+   sudo sh -c 'umask 077 && cd /etc/wireguard && wg genkey | tee home.key | wg pubkey'
+   ```
+
+2. **Write the inventory:**
+
+   ```ini
+   [servers]
+   web ansible_host=203.0.113.10 wireguard_mesh_ip=10.200.0.1 wireguard_mesh_public_endpoint=203.0.113.10:51820
+
+   [servers:vars]
+   host_security_ssh_interface=wg0
+   host_security_login_user=admin
+   host_security_ssh_public_keys=["ssh-ed25519 ..."]
+   wireguard_mesh_client_interface=home
+
+   [wireguard_mesh_clients]
+   laptop wireguard_mesh_ip=10.200.0.2 wireguard_mesh_public_key=...
+
+   [wireguard_mesh:children]
+   servers
+   wireguard_mesh_clients
+   ```
+
+3. **Run the playbook,** the first time and for every change:
+
+   ```bash
+   ansible-playbook -i inventory.ini bumuellp.bumsible.ssh_through_wireguard
+   ```
+
+   It tries the tunnel, then public SSH, then `root` on port 22 of a fresh server. On the first run, it waits in the middle until you have started the tunnel, and shows the commands. The configuration files `wireguard-<name>.conf` next to the inventory contain no private keys.
+
+Good to know:
+
+- **Root needs a way, too.** With `host_security_admin_sudo_nopasswd=False`, add `-K` and set `host_security_admin_password_hash` on the first run (`openssl passwd -6`). The password also works in the web console of your provider, so it helps if the tunnel breaks.
+- **New computer:** add a line to `wireguard_mesh_clients` and run the playbook from the old one. The tunnel hangs for some seconds when it restarts. The playbook refuses to replace the key of the computer that it runs from.
+- **Lost key or broken tunnel:** log in to the web console and run `ufw allow 22/tcp`, or your SSH port. Then correct the inventory and run the playbook: it repairs the tunnel and closes the port again.
+- **Your own plays:** import the playbook first. Plays after it use the tunnel.
+- **Firewall of the provider:** if there is one, it has to allow the WireGuard port (UDP).
+- **Hosts that are not part of the run,** such as a server without a public address, need `wireguard_mesh_public_key` in the inventory.
+
 ### Access patterns for restricted login users
 
 - **Jump hosts**: set `ansible_ssh_common_args='-o ProxyJump=user@bastion:port'` in inventory; no playbook changes needed.
 - **Login user without sudo**: set `ansible_become_method=su` (and `ansible_become_user=root`) for those hosts and supply the root password via `-K` or Ansible Vault. Alternatively, set `host_security_ssh_allow_admin_login=true` and connect as `host_security_admin_user` with `sudo`.
 - **Boolean variables in INI inventories**: use `True`/`False`, because lowercase `true`/`false` are parsed as strings.
+
+## Tests
+
+`ansible-test` checks the syntax and runs `tests/run-*.yml` twice in a container. `tests/ssh-through-wireguard.sh` runs the whole way of a server and a laptop, including a broken tunnel, a lost key and a reboot. It takes some minutes and needs Docker, Ansible and the kernel module of WireGuard.

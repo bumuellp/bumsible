@@ -1,58 +1,6 @@
 ---
-- name: Guard against SSH lockout when password auth is disabled
-  ansible.builtin.assert:
-    that:
-      - (host_security_allow_password_auth | bool) or (host_security_ssh_public_keys | length > 0)
-    fail_msg: "Refusing to disable password authentication when host_security_ssh_public_keys is empty."
-
-- name: Ensure security packages are installed (Debian/Ubuntu)
-  ansible.builtin.apt:
-    name: "{{ ['sudo', 'openssh-server'] + (['ufw'] if (host_security_manage_ufw | bool) else []) }}"
-    state: present
-    update_cache: true
-    cache_valid_time: 3600
-  when: ansible_facts['os_family'] == 'Debian'
-
-- name: Ensure security packages are installed (non-Debian)
-  ansible.builtin.package:
-    name: "{{ ['sudo', 'openssh-server'] + (['ufw'] if (host_security_manage_ufw | bool) else []) }}"
-    state: present
-  when: ansible_facts['os_family'] != 'Debian'
-
-- name: Create restricted SSH login user if distinct from admin user
-  ansible.builtin.user:
-    name: "{{ host_security_login_user }}"
-    shell: /bin/bash
-    create_home: true
-    state: present
-  when: host_security_login_user != host_security_admin_user
-
-- name: Create administrator user
-  ansible.builtin.user:
-    name: "{{ host_security_admin_user }}"
-    shell: /bin/bash
-    groups: "{{ host_security_sudo_group }}"
-    append: true
-    create_home: true
-    state: present
-
-- name: Deploy authorized SSH keys for allowed SSH login users
-  ansible.posix.authorized_key:
-    user: "{{ item.0 }}"
-    key: "{{ item.1 }}"
-    state: present
-  loop: >-
-    {{ (([host_security_login_user]
-    + ([host_security_admin_user] if (host_security_ssh_allow_admin_login | bool) else [])) | unique)
-    | product(host_security_ssh_public_keys) | list }}
-  when: host_security_ssh_public_keys | length > 0
-
-- name: Configure sudoers policy for administrator user
-  ansible.builtin.copy:
-    dest: "/etc/sudoers.d/{{ host_security_admin_user }}"
-    content: "{{ host_security_admin_user }} ALL=(ALL:ALL) {{ 'NOPASSWD:ALL' if (host_security_admin_sudo_nopasswd | bool) else 'ALL' }}\n"
-    mode: "0440"
-    validate: "visudo -cf %s"
+- name: Set up the users, their SSH keys and sudo
+  ansible.builtin.import_tasks: users.yml
 
 - name: Enforce secure default forward DROP policy in UFW
   community.general.ufw:
@@ -68,7 +16,9 @@
     proto: "{{ item.proto }}"
     comment: "{{ item.comment | default('Allowed public port') }}"
   loop: "{{ host_security_ufw_public_ports }}"
-  when: host_security_manage_ufw | bool
+  when:
+    - host_security_manage_ufw | bool
+    - host_security_ssh_interface | length == 0 or item.port | string != host_security_ssh_port | string or item.proto != 'tcp'
 
 - name: Allow incoming traffic on configured interfaces in UFW
   community.general.ufw:
@@ -80,6 +30,28 @@
   when:
     - host_security_manage_ufw | bool
     - host_security_ufw_allow_interfaces | length > 0
+
+- name: Allow SSH on its interface in UFW
+  community.general.ufw:
+    rule: allow
+    interface: "{{ host_security_ssh_interface }}"
+    direction: in
+    port: "{{ host_security_ssh_port | string }}"
+    proto: tcp
+    comment: SSH Management
+  when:
+    - host_security_manage_ufw | bool
+    - host_security_ssh_interface | length > 0
+
+- name: Remove public SSH access from UFW
+  community.general.ufw:
+    rule: allow
+    port: "{{ host_security_ssh_port | string }}"
+    proto: tcp
+    delete: true
+  when:
+    - host_security_manage_ufw | bool
+    - host_security_ssh_interface | length > 0
 
 - name: Configure explicit routed interface forwarding rules in UFW
   community.general.ufw:

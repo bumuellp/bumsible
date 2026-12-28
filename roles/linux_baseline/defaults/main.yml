@@ -5,3 +5,4 @@ linux_baseline_packages: >-
   else ['curl', 'gnupg2', 'ca-certificates', 'jq', 'iproute', 'nftables', 'iptables'] }}
 linux_baseline_sysctl_file: /etc/sysctl.d/99-bumsible-baseline.conf
 linux_baseline_sysctls: {}
+linux_baseline_automatic_updates: false

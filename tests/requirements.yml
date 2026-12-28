@@ -1,0 +1,9 @@
+---
+# The dependencies of galaxy.yml from GitHub, because Ansible Galaxy is down too often
+collections:
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: 2.2.2
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
+    version: 11.4.10 # the last major version for ansible-core 2.16, which Ubuntu 24.04 has

@@ -2,6 +2,26 @@
 
 All notable changes to this collection are documented here. Versions follow [Semantic Versioning](https://semver.org): breaking changes raise the major version.
 
+## v2.1.0
+
+### New
+
+- Playbook `ssh_through_wireguard`: SSH only through WireGuard. Public SSH stays open until a login through the tunnel has worked.
+- `wireguard_mesh`: members that Ansible doesn't manage, such as laptops, in the group `wireguard_mesh_clients`. Each gets a configuration file without its private key.
+- `host_security`: `host_security_ssh_interface` allows SSH only on one interface, and `host_security_admin_password_hash` sets a password for the admin.
+- `linux_baseline`: `linux_baseline_automatic_updates` installs security updates automatically. It is off by default.
+
+### Fixed
+
+- `wireguard_mesh`: if a run was interrupted before the restart of the tunnel, no later run restarted it, and a removed member could still connect.
+
+### New Checks
+
+These stop a run before it causes damage. Before, it would have gone through:
+
+- `host_security`: nobody could become root after the hardening, because the password that `su` or `sudo` needs is not set.
+- `wireguard_mesh`: an address is invalid or used twice, or the run would replace the key of the connection it uses.
+
 ## v2.0.0
 
 ### Breaking Changes
