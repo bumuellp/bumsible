@@ -10,7 +10,7 @@ Add `bumuellp.bumsible` to your `requirements.yml`:
 collections:
   - name: https://github.com/bumuellp/bumsible.git
     type: git
-    version: v2.1.0
+    version: v2.2.0
 ```
 
 Pin a release tag, because a new major version can rename variables. The [changelog](CHANGELOG.md) lists the breaking changes.

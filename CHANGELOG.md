@@ -2,7 +2,14 @@
 
 All notable changes to this collection are documented here. Versions follow [Semantic Versioning](https://semver.org): breaking changes raise the major version.
 
-## Unreleased
+## v2.2.0
+
+No variable was renamed or removed. But the playbook `ssh_through_wireguard` is stricter now. Before you run it again on a server that already uses it:
+
+- Public services such as a website need a UFW rule, for example in `host_security_ufw_public_ports`. All other incoming traffic is now blocked.
+- Remove your own UFW rules that allow SSH without the tunnel. The run fails as long as public SSH is open.
+- Root or the admin needs a password, see "New Checks".
+- Run the playbook on the computer that has the tunnel. It needs `ssh-keyscan` and a direct connection to the public address.
 
 ### Fixed
 
