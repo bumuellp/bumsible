@@ -41,9 +41,17 @@
       ansible.builtin.assert:
         that: bumsible_way is defined
         fail_msg: >-
-          No login works. Is the tunnel running on your computer? If it is broken, open
+          No login works ({{ bumsible_failed_logins | default([]) | join('; ') }}).
+          Is the tunnel running on your computer? If it is broken, open
           port {{ ssh_port }} for TCP in the web console of the provider ("ufw allow {{ ssh_port }}/tcp"),
           then run this again: it repairs the tunnel and closes the port.
+
+    # The next task changes ansible_host. It can be the address in the tunnel already
+    - name: Remember where SSH has to be closed
+      ansible.builtin.set_fact:
+        bumsible_public_addresses: "{{ [public_address, endpoint_host] | unique | difference([wireguard_mesh_ip]) }}"
+      vars:
+        endpoint_host: "{{ wireguard_mesh_public_endpoint | regex_replace(':\\d+$', '') | regex_replace('[\\[\\]]', '') }}"
 
     - name: Use it from now on
       ansible.builtin.set_fact:
@@ -70,14 +78,37 @@
         that: host_security_manage_ufw | bool
         fail_msg: UFW is off here, for example in a container, so public SSH would stay open.
 
-    # On a server with UFW from an earlier run, the tunnel may not be allowed yet
+    - name: Look for a password for the web console of the provider
+      ansible.builtin.command: passwd -S {{ item }}
+      loop: "{{ ['root', host_security_admin_user] | unique }}"
+      register: passwords
+      changed_when: false
+      check_mode: false
+
+    - name: Check that there is a way in if the tunnel breaks
+      ansible.builtin.assert:
+        that: >-
+          passwords.results | map(attribute='stdout') | select('match', '\\S+ P') | length > 0
+          or bumsible_no_console_login | default(false) | bool
+        fail_msg: >-
+          Neither root nor {{ host_security_admin_user }} has a password, so nobody could log in to the web console
+          of the provider if the tunnel breaks. Set one with "passwd {{ host_security_admin_user }}" or
+          host_security_admin_password_hash, then run this again. If you have another way in, for example a
+          rescue system, set bumsible_no_console_login=true.
+
+    # On a server that uses UFW already, the tunnel may not be allowed yet. The role host_security, which
+    # allows the public ports, only runs after the login through the tunnel
     - name: Allow WireGuard in UFW
       community.general.ufw:
         rule: allow
         port: "{{ wireguard_mesh_port | string }}"
         proto: udp
-        comment: WireGuard
-      when: wireguard_mesh_port | string not in host_security_ufw_public_ports | map(attribute='port') | map('string')
+        comment: "{{ comments[wireguard_mesh_port | string] | default('WireGuard') }}"
+      vars: # the role must not find another comment than its own, or both would change it in every run
+        udp: "{{ host_security_ufw_public_ports | selectattr('proto', 'equalto', 'udp') }}"
+        comments: >-
+          {{ dict(udp | map(attribute='port') | map('string')
+          | zip(udp | map(attribute='comment', default='Allowed public port'))) }}
 
   post_tasks:
     - name: Wait until the tunnel is started on your computer
@@ -120,3 +151,73 @@
     - name: Check that a new login still works
       ansible.builtin.wait_for_connection:
         timeout: 60
+
+    # Not in the role: other users of it may rely on the default, and it can't know the port of the tunnel
+    - name: Deny incoming traffic without a rule in UFW
+      community.general.ufw:
+        default: deny
+        direction: incoming
+
+    # Not with the login of Ansible: that would also fail for other reasons than a closed port. The keys show
+    # whether it is this server that answers, and not another one behind the same address.
+    - name: Look for SSH from this computer, without and with the tunnel
+      ansible.builtin.shell: |
+        results="$(mktemp -d)"
+        for port in {{ [22, host_security_ssh_port | int] | unique | join(' ') }}; do
+          for family in -4 -6; do
+            ssh-keyscan "$family" -T 5 -p "$port" {{ addresses | map('quote') | join(' ') }} >"$results/$port$family" &
+          done
+        done
+        wait
+        cat "$results"/*
+        rm -r "$results"
+      vars:
+        # The server may have an IPv6 address that is not in the inventory
+        ipv6: "{{ [ansible_facts['default_ipv6']['address'] | default('')] | select }}"
+        addresses: "{{ [wireguard_mesh_ip] + (bumsible_public_addresses | union(ipv6)) }}"
+      delegate_to: localhost
+      become: false
+      register: scan
+      changed_when: false
+      check_mode: false
+
+    - name: List the rules of UFW
+      ansible.builtin.command: ufw show added
+      register: ufw_rules
+      changed_when: false
+      check_mode: false
+
+    - name: Check that SSH is only reachable through the tunnel
+      ansible.builtin.assert:
+        that:
+          - tunnel_keys | length > 0
+          - open_addresses | length == 0
+          - ssh_rules | length == 0
+        fail_msg: >-
+          {% if tunnel_keys | length == 0 %}
+          Can't check whether public SSH is closed: ssh-keyscan on this computer doesn't even find SSH in the tunnel.
+          Is it installed, and does the tunnel run on this computer?
+          {{ scan.stderr_lines | unique | join(' ') }}
+          {% else %}
+          SSH through the tunnel works, but it is still possible without it{{ where }}.
+          Delete the rule that allows it, then run this again.
+          {% if ssh_rules %}
+          On the server: {{ ssh_rules | map('regex_replace', '^ufw', 'ufw delete') | join('; ') }}.
+          {% else %}
+          Look for a rule for the SSH port, for a range of ports or for everything from your address:
+          {{ rules | join('; ') }}. If there is none, that address may lead into the tunnel. Then use the public one
+          in the inventory.
+          {% endif %}
+          {% endif %}
+      vars:
+        keys: "{{ scan.stdout_lines | reject('match', '#') | map('split') }}" # address, type, key
+        tunnel: ["{{ wireguard_mesh_ip }}", "[{{ wireguard_mesh_ip }}]:{{ host_security_ssh_port }}"]
+        tunnel_keys: "{{ keys | selectattr(0, 'in', tunnel) | map(attribute=2) }}"
+        open_addresses: "{{ keys | rejectattr(0, 'in', tunnel) | selectattr(2, 'in', tunnel_keys) | map(attribute=0) | unique }}"
+        where: "{{ ' (it answers at ' ~ open_addresses | join(', ') ~ ')' if open_addresses else '' }}"
+        rules: >-
+          {{ ufw_rules.stdout_lines | select('match', 'ufw (allow|limit) (?!in on ' ~ host_security_ssh_interface ~ ' )')
+          | map('regex_replace', " comment '.*'$", '') }}
+        names: "{{ host_security_ssh_port }}{{ '|OpenSSH|SSH' if host_security_ssh_port | int == 22 else '' }}"
+        # Also finds rules for other computers than this one. Rules for one interface are fine, unless SSH answers
+        ssh_rules: "{{ rules | select('match', 'ufw \\w+ (?!in on )(log(-all)? )?(.*to \\S+ (port|app) )?(' ~ names ~ ')(/tcp| proto tcp)?$') }}"
