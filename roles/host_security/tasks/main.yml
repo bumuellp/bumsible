@@ -98,3 +98,12 @@
     mode: "0600"
     validate: "/usr/sbin/sshd -t -f %s"
   notify: Reload sshd
+
+# If a run is interrupted before the reload, the next run has nothing to change and would not reload it either.
+# sshd writes its PID file whenever it loads its configuration. Without one, there is nothing to compare
+- name: Check whether sshd has loaded this configuration
+  ansible.builtin.shell: >-
+    [ ! -e /run/sshd.pid ] || find /etc/ssh/sshd_config.d/00-bumsible-hardening.conf -newer /run/sshd.pid
+  register: host_security_unloaded_config
+  changed_when: host_security_unloaded_config.stdout | length > 0
+  notify: Reload sshd

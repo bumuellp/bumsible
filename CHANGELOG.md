@@ -2,6 +2,19 @@
 
 All notable changes to this collection are documented here. Versions follow [Semantic Versioning](https://semver.org): breaking changes raise the major version.
 
+## Unreleased
+
+### Fixed
+
+- `ssh_through_wireguard`: public SSH could stay open without a message, because of a UFW rule such as `allow OpenSSH` or a default of "allow" for incoming traffic. The playbook now sets this default to deny, so public services need a rule. It ends with a check from your computer that SSH only answers in the tunnel. It doesn't delete rules of your own, but names them.
+- `ssh_through_wireguard`: the tunnel could not work on a server with active UFW if `host_security_ufw_public_ports` had the WireGuard port.
+- `ssh_through_wireguard`: if no login works, the message has the reasons.
+- `host_security`: if a run was interrupted before the reload of sshd, no later run reloaded it, and the hardening had no effect.
+
+### New Checks
+
+- `ssh_through_wireguard`: neither root nor the admin has a password, so nobody could log in to the web console if the tunnel breaks. Set `host_security_admin_password_hash` once, or `bumsible_no_console_login=true` if you have another way in.
+
 ## v2.1.0
 
 ### New

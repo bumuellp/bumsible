@@ -17,3 +17,11 @@
   when:
     - bumsible_way is not defined
     - attempt.msg is not defined # the reason of a failure
+
+- name: Remember why it failed
+  ansible.builtin.set_fact:
+    # The last line of the output of SSH has the reason
+    bumsible_failed_logins: "{{ bumsible_failed_logins | default([]) + [way.user ~ '@' ~ way.host ~ ': ' ~ reason] }}"
+  vars:
+    reason: "{{ attempt.msg | trim | split('\n') | last | trim }}"
+  when: bumsible_way is not defined
