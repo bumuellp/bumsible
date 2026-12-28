@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   ansible-test:
-    uses: bumuellp/lights-camera-bum-action/.github/workflows/ansible-test.yml@22767956365dcb08642e7135b0694f148ba47a47  # v1.22.3
+    uses: bumuellp/lights-camera-bum-action/.github/workflows/ansible-test.yml@999af2f1b66856faf63ba3699759456e79be63b9  # v1.23.0
     with:
       playbooks-glob: "playbooks/*.yml tests/*playbook*.yml"
       inventory: "tests/inventory.ini"
