@@ -5,3 +5,10 @@ wireguard_mesh_peer_keys: "{{ wireguard_mesh_peers | map('extract', hostvars, 'w
 wireguard_mesh_peer_ips: "{{ wireguard_mesh_peers | map('extract', hostvars, 'wireguard_mesh_ip') }}"
 # Written like the output of "wg show <interface> allowed-ips"
 wireguard_mesh_peer_lines: "{{ wireguard_mesh_peer_keys | zip(wireguard_mesh_peer_ips | map('regex_replace', '$', '/32')) | map('join', '\t') }}"
+# Loads the configuration file that follows into the running tunnel, if there is one. WireGuard reads all of it,
+# including the names in DNS, before it changes anything. So a broken file changes nothing, and the connections
+# to other peers go on. Only wg-quick knows Address and MTU. An error can quote a private key, so those are left out.
+wireguard_mesh_load: >-
+  bash -c 'wg show {{ wireguard_mesh_interface }} >/dev/null 2>&1 || exit 0;
+  wg syncconf {{ wireguard_mesh_interface }} <(grep -Ev "^(Address|MTU) =" "$1") 2>&1 | grep -v "Key" >&2;
+  exit "${PIPESTATUS[0]}"' load

@@ -10,10 +10,13 @@ All notable changes to this collection are documented here. Versions follow [Sem
 - `ssh_through_wireguard`: the tunnel could not work on a server with active UFW if `host_security_ufw_public_ports` had the WireGuard port.
 - `ssh_through_wireguard`: if no login works, the message has the reasons.
 - `host_security`: if a run was interrupted before the reload of sshd, no later run reloaded it, and the hardening had no effect.
+- `wireguard_mesh`: a wrong endpoint of one server took down the tunnels of all others, because each restarted with a configuration that WireGuard can't load. Now a server loads a new configuration into the running tunnel first, and keeps the old one if that fails.
+- `wireguard_mesh`: a new or removed member no longer restarts the tunnel of every server. Only another address or MTU of the server itself does.
 
 ### New Checks
 
 - `ssh_through_wireguard`: neither root nor the admin has a password, so nobody could log in to the web console if the tunnel breaks. Set `host_security_admin_password_hash` once, or `bumsible_no_console_login=true` if you have another way in.
+- `wireguard_mesh`: an endpoint has no port, the `wireguard_mesh_public_key` of a host that is not part of the run is invalid or used twice, or the subnet prefix or MTU can't work.
 
 ## v2.1.0
 

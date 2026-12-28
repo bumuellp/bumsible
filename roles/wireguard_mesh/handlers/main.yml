@@ -1,4 +1,8 @@
 ---
+- name: Load wireguard_mesh
+  ansible.builtin.command: "{{ wireguard_mesh_load }} /etc/wireguard/{{ wireguard_mesh_interface }}.conf"
+  changed_when: true
+
 - name: Restart wireguard_mesh
   ansible.builtin.service:
     name: "wg-quick@{{ wireguard_mesh_interface }}"

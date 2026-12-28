@@ -111,10 +111,11 @@ Good to know:
 - **Sudo with a password:** set `host_security_admin_sudo_nopasswd=False` and add `-K`.
 - **Your own UFW rules:** the playbook sets the default for incoming traffic to deny, so every public service needs a rule, for example in `host_security_ufw_public_ports`. It only deletes the rule `allow 22/tcp` (or your SSH port). If another one still allows SSH, such as `allow OpenSSH`, it fails and tells you which one to delete.
 - **Check of the public address:** it needs `ssh-keyscan` and a direct connection, so run the playbook on the computer that has the tunnel. `ansible_host` has to be the public address or the one in the tunnel, not a name that leads into the tunnel.
-- **New computer:** add a line to `wireguard_mesh_clients` and run the playbook from the old one. The tunnel hangs for some seconds when it restarts. The playbook refuses to replace the key of the computer that it runs from.
+- **New computer:** add a line to `wireguard_mesh_clients` and run the playbook from the old one. The tunnel goes on meanwhile: it only restarts, for some seconds, if its own address or MTU changes. The playbook refuses to replace the key of the computer that it runs from.
 - **Lost key or broken tunnel:** log in to the web console and run `ufw allow 22/tcp`, or your SSH port. Then correct the inventory and run the playbook: it repairs the tunnel and closes the port again.
 - **Your own plays:** import the playbook first. Plays after it use the tunnel.
 - **Firewall of the provider:** if there is one, it has to allow the WireGuard port (UDP).
+- **A typo in the inventory** doesn't break a running tunnel. Every server loads the new configuration before it saves it. If WireGuard refuses it, for example because the name of an endpoint doesn't exist, the run fails and the old configuration stays.
 - **Hosts that are not part of the run,** such as a server without a public address, need `wireguard_mesh_public_key` in the inventory.
 
 ### Access patterns for restricted login users

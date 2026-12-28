@@ -9,19 +9,31 @@
       set wireguard_mesh_group to a populated inventory group.
 
 # WireGuard doesn't start with a broken key or address, and the second of two equal ones cuts off the first
-- name: Verify the clients and all addresses before anything is changed
+- name: Verify the whole mesh before anything is changed
   ansible.builtin.assert:
     that:
-      - client_keys | reject('match', '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$') | length == 0
-      - client_keys | unique | length == client_keys | length
-      - ips | reject('match', '^((25[0-5]|2[0-4]\\d|1?\\d?\\d)(\\.(?!$)|$)){4}$') | length == 0
+      - wrong | length == 0
+      - keys | unique | length == keys | length
       - ips | unique | length == ips | length
+      - wireguard_mesh_subnet_prefix | int in range(1, 33)
+      - wireguard_mesh_mtu | int >= 576
     fail_msg: >-
-      Every host in {{ wireguard_mesh_group }} needs its own wireguard_mesh_ip, and every host in
-      {{ wireguard_mesh_clients_group }} its own wireguard_mesh_public_key.
+      {{ 'Wrong in the inventory: ' ~ wrong | map('to_json') | join(', ') ~ '.' if wrong else '' }}
+      Every host in {{ wireguard_mesh_group }} needs its own wireguard_mesh_ip. Every host in
+      {{ wireguard_mesh_clients_group }}, and every other one that is not part of this run, needs
+      its own wireguard_mesh_public_key. A wireguard_mesh_public_endpoint needs a port, like 203.0.113.10:51820.
+      wireguard_mesh_subnet_prefix is at most 32, and wireguard_mesh_mtu at least 576.
   vars:
-    client_keys: "{{ wireguard_mesh_clients | map('extract', hostvars) | map(attribute='wireguard_mesh_public_key', default='') }}"
-    ips: "{{ groups[wireguard_mesh_group] | map('extract', hostvars) | map(attribute='wireguard_mesh_ip', default='') }}"
+    members: "{{ groups[wireguard_mesh_group] | map('extract', hostvars) }}"
+    # The others create their keys themselves
+    with_key: "{{ groups[wireguard_mesh_group] | difference(ansible_play_hosts_all) | union(wireguard_mesh_clients) }}"
+    keys: "{{ with_key | map('extract', hostvars) | map(attribute='wireguard_mesh_public_key', default='') }}"
+    ips: "{{ members | map(attribute='wireguard_mesh_ip', default='') }}"
+    endpoints: "{{ members | map(attribute='wireguard_mesh_public_endpoint', default='') | select }}"
+    wrong: >-
+      {{ keys | reject('match', '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$')
+      + ips | reject('match', '^((25[0-5]|2[0-4]\d|1?\d?\d)(\.(?!$)|$)){4}$')
+      + endpoints | reject('match', '^(\[[^\[\]\s]+\]|[^:\[\]\s]+):\d{1,5}$') }}
 
 - name: Ensure WireGuard tools are installed on Debian-family hosts
   ansible.builtin.apt:
@@ -129,8 +141,8 @@
     src: wg0.conf.j2
     dest: "/etc/wireguard/{{ wireguard_mesh_interface }}.conf"
     mode: "0600"
-  notify: Restart wireguard_mesh
-  no_log: true
+    validate: "{{ wireguard_mesh_load }} %s"
+  diff: false # it contains the private key
 
 - name: Ensure wg-quick service is enabled and running
   ansible.builtin.service:
@@ -138,12 +150,36 @@
     enabled: true
     state: started
 
-# If a run is interrupted before the restart, the next run has nothing to change and would not restart it either
-- name: Compare the running tunnel with the inventory
+# These compare the running tunnel and not the file, because an earlier run may have been interrupted
+- name: Compare the peers of the running tunnel with the inventory
   ansible.builtin.command: wg show {{ wireguard_mesh_interface }} allowed-ips
   register: wireguard_mesh_running_peers
   changed_when: wireguard_mesh_running_peers.stdout_lines | sort != wireguard_mesh_peer_lines | sort
-  notify: Restart wireguard_mesh
+  failed_when: false # the next task restarts a tunnel that is gone
+  notify: Load wireguard_mesh
+
+- name: Compare the address and MTU of the running tunnel, which only a restart changes
+  ansible.builtin.command: ip address show dev {{ wireguard_mesh_interface }}
+  register: wireguard_mesh_running_interface
+  changed_when: >-
+    ' inet ' ~ wireguard_mesh_ip ~ '/' ~ wireguard_mesh_subnet_prefix ~ ' ' not in wireguard_mesh_running_interface.stdout
+    or ' mtu ' ~ wireguard_mesh_mtu ~ ' ' not in wireguard_mesh_running_interface.stdout
+  failed_when: false
+  notify: # in this order. A file that can't be loaded must not end in a restart
+    - Load wireguard_mesh
+    - Restart wireguard_mesh
+
+# Like wg-quick, which does it only when the tunnel starts
+- name: Add the routes to new peers outside of the subnet
+  ansible.builtin.shell: |
+    for ip in {{ wireguard_mesh_peer_ips | join(' ') }}; do
+      if [ -z "$(ip -4 route show dev {{ wireguard_mesh_interface }} match "$ip")" ]; then
+        ip -4 route add "$ip/32" dev {{ wireguard_mesh_interface }} && echo "$ip" || exit 1
+      fi
+    done
+  register: wireguard_mesh_new_routes
+  changed_when: wireguard_mesh_new_routes.stdout | length > 0
+  when: wireguard_mesh_running_interface.rc == 0
 
 - name: Write the configuration for every client
   ansible.builtin.template:
