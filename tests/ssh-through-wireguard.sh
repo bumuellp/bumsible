@@ -112,9 +112,9 @@ only_through_the_tunnel() {
 first_user=(-e bumsible_first_user=debian)
 password=("${first_user[@]}" -e "host_security_admin_password_hash=$(openssl passwd -6 -stdin <"$work/password")")
 
-echo "Without a real key of a laptop, nothing is changed"
-inventory PUBLIC_KEY_OF_THE_LAPTOP
-playbook_refuses "its own wireguard_mesh_public_key" "${password[@]}"
+echo "Without a real key of a laptop or a port of an endpoint, nothing is changed"
+inventory PUBLIC_KEY_OF_THE_LAPTOP "other wireguard_mesh_ip=10.200.0.3 wireguard_mesh_public_endpoint=203.0.113.5"
+playbook_refuses 'PUBLIC_KEY_OF_THE_LAPTOP.*203\.0\.113\.5' "${password[@]}"
 if on_server id admin 2>/dev/null; then fail "it has already changed something"; fi
 
 echo "Without a password, nobody could become root: SSH stays open"
@@ -145,15 +145,27 @@ grep -A1 'Wait until the tunnel is started' "$work/log" | grep -q '^skipping' ||
 echo "A run was interrupted before it restarted the tunnel: the next one restarts it"
 removed="$(on_laptop sh -c 'wg genkey | wg pubkey')"
 on_server wg set wg0 peer "$removed" allowed-ips 10.200.0.9/32
+on_server ip link set wg0 mtu 1300
 run_playbook
+on_server ip link show wg0 | grep -q ' mtu 1420 ' || fail "the tunnel has the old MTU"
 if on_server wg show wg0 peers | grep -q "$removed"; then fail "a removed laptop can still connect"; fi
 
-echo "A second laptop"
+echo "A second laptop, with an address that needs a route: the tunnel goes on without a restart"
+interface="$(on_server cat /sys/class/net/wg0/ifindex)" # a restart creates a new one
 second="$(on_laptop sh -c 'wg genkey | wg pubkey')"
-inventory "$key" "second wireguard_mesh_ip=10.200.0.3 wireguard_mesh_public_key=$second"
+inventory "$key" "second wireguard_mesh_ip=10.201.0.3 wireguard_mesh_public_key=$second"
 run_playbook
 on_server wg show wg0 allowed-ips | grep -q "^$second" || fail "the tunnel doesn't know the second laptop"
-grep -qx "Address = 10.200.0.3/32" "$work/wireguard-second.conf" || fail "the second laptop has no configuration"
+on_server ip route get 10.201.0.3 | grep -q ' dev wg0 ' || fail "there is no route to the second laptop"
+grep -qx "Address = 10.201.0.3/32" "$work/wireguard-second.conf" || fail "the second laptop has no configuration"
+
+echo "An endpoint that doesn't exist: the old tunnel and its file stay"
+file="$(on_server sha256sum /etc/wireguard/wg0.conf)"
+inventory "$key" "second wireguard_mesh_ip=10.201.0.3 wireguard_mesh_public_key=$second wireguard_mesh_public_endpoint=typo.invalid:51820"
+playbook_refuses "typo.invalid:51820"
+[ "$(on_server sha256sum /etc/wireguard/wg0.conf)" = "$file" ] || fail "the tunnel would not start after a reboot"
+[ "$(on_server cat /sys/class/net/wg0/ifindex)" = "$interface" ] || fail "the tunnel was restarted"
+reachable 10.200.0.1 2222 || fail "no SSH through the tunnel"
 
 echo "A run through the tunnel refuses to replace the key it uses"
 new="$(new_laptop_key)"

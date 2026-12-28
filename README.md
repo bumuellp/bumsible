@@ -101,10 +101,11 @@ In `k3s_cluster`, the pre-hook runs on the first play (`k3s_cluster` node prepar
 Good to know:
 
 - **Root needs a way, too.** With `host_security_admin_sudo_nopasswd=False`, add `-K` and set `host_security_admin_password_hash` on the first run (`openssl passwd -6`). The password also works in the web console of your provider, so it helps if the tunnel breaks.
-- **New computer:** add a line to `wireguard_mesh_clients` and run the playbook from the old one. The tunnel hangs for some seconds when it restarts. The playbook refuses to replace the key of the computer that it runs from.
+- **New computer:** add a line to `wireguard_mesh_clients` and run the playbook from the old one. The tunnel goes on meanwhile: it only restarts, for some seconds, if its own address or MTU changes. The playbook refuses to replace the key of the computer that it runs from.
 - **Lost key or broken tunnel:** log in to the web console and run `ufw allow 22/tcp`, or your SSH port. Then correct the inventory and run the playbook: it repairs the tunnel and closes the port again.
 - **Your own plays:** import the playbook first. Plays after it use the tunnel.
 - **Firewall of the provider:** if there is one, it has to allow the WireGuard port (UDP).
+- **A typo in the inventory** doesn't break a running tunnel. Every server loads the new configuration before it saves it. If WireGuard refuses it, for example because the name of an endpoint doesn't exist, the run fails and the old configuration stays.
 - **Hosts that are not part of the run,** such as a server without a public address, need `wireguard_mesh_public_key` in the inventory.
 
 ### Access patterns for restricted login users

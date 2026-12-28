@@ -2,6 +2,17 @@
 
 All notable changes to this collection are documented here. Versions follow [Semantic Versioning](https://semver.org): breaking changes raise the major version.
 
+## Unreleased
+
+### Fixed
+
+- `wireguard_mesh`: a wrong endpoint of one server took down the tunnels of all others, because each restarted with a configuration that WireGuard can't load. Now a server loads a new configuration into the running tunnel first, and keeps the old one if that fails.
+- `wireguard_mesh`: a new or removed member no longer restarts the tunnel of every server. Only another address or MTU of the server itself does.
+
+### New Checks
+
+- `wireguard_mesh`: an endpoint has no port, the `wireguard_mesh_public_key` of a host that is not part of the run is invalid or used twice, or the subnet prefix or MTU can't work.
+
 ## v2.1.0
 
 ### New

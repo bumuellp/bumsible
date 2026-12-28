@@ -8,7 +8,7 @@ argument_specs:
         description: UDP listen port for hosts exposing wireguard_mesh_public_endpoint.
       wireguard_mesh_mtu:
         type: int
-        description: Interface MTU for the WireGuard tunnel.
+        description: Interface MTU for the WireGuard tunnel, at least 576. A change restarts the tunnel.
       wireguard_mesh_subnet_prefix:
         type: int
         description: CIDR prefix length for the host WireGuard IP address.
@@ -41,7 +41,8 @@ argument_specs:
         description: Per-host IPv4 address assigned to the WireGuard interface.
       wireguard_mesh_public_endpoint:
         type: str
-        description: Optional public host:port endpoint for peers reachable over WAN.
+        description: >-
+          Optional public endpoint for peers reachable over WAN, as host:port. IPv6 addresses need brackets.
       wireguard_mesh_public_key:
         type: str
         description: >-
