@@ -2,6 +2,9 @@
 - name: Set up the users, their SSH keys and sudo
   ansible.builtin.import_tasks: users.yml
 
+- name: Change how SSH logins work
+  ansible.builtin.import_tasks: ssh_access.yml
+
 - name: Enforce secure default forward DROP policy in UFW
   community.general.ufw:
     default: deny

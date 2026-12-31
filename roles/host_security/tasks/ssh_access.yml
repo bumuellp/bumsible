@@ -1,0 +1,113 @@
+---
+# Changes that could break every new login. This runs before the firewall and sshd are changed, because
+# until then, a new login has to work exactly like the one of this run.
+- name: Check the addresses of the login alert
+  ansible.builtin.assert:
+    that: host_security_login_alert_urls | reject('match', '^https?://[^\s"\\\\]+$') | length == 0
+    fail_msg: Every address in host_security_login_alert_urls has to start with http:// or https:// and have no spaces.
+
+- name: Install the script of the login alert
+  ansible.builtin.copy:
+    src: bumsible-login-alert
+    dest: /usr/local/sbin/bumsible-login-alert
+    mode: "0755"
+  when: host_security_login_alert_urls | length > 0
+
+- name: Install the addresses of the login alert
+  ansible.builtin.copy:
+    dest: /etc/bumsible-login-alert.conf
+    content: |
+      {% for url in host_security_login_alert_urls %}
+      url = "{{ url }}"
+      {% endfor %}
+    mode: "0600"
+  no_log: true # whoever knows an address can send false alerts, or read them
+  when: host_security_login_alert_urls | length > 0
+
+- name: Look whether PAM has to be changed
+  ansible.builtin.lineinfile: &pam_line
+    path: /etc/pam.d/sshd
+    regexp: bumsible-login-alert
+    line: "{{ host_security_login_alert_pam_line }}"
+    state: "{{ 'present' if host_security_login_alert_urls | length > 0 else 'absent' }}"
+  check_mode: true
+  changed_when: false
+  register: host_security_pam
+
+- name: Check that the change can be tested and undone
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['service_mgr'] == 'systemd'
+      - ansible_connection | default('ssh') is search('ssh|smart|paramiko')
+    fail_msg: >-
+      The login alert changes how logins work. If a new login fails, a timer of systemd puts the old file back.
+      That needs a server with systemd that Ansible reaches over SSH, not a container.
+  when: host_security_pam.msg | length > 0
+
+- name: Change it, and go back if a new login fails
+  when: host_security_pam.msg | length > 0
+  block:
+    - name: Install the way back
+      ansible.builtin.copy:
+        src: "{{ item.src }}"
+        dest: "{{ item.dest }}/{{ item.src }}"
+        mode: "{{ item.mode }}"
+      loop:
+        - {src: bumsible-undo, dest: /usr/local/sbin, mode: "0755"}
+        - {src: bumsible-undo.service, dest: /etc/systemd/system, mode: "0644"}
+        - {src: bumsible-undo.timer, dest: /etc/systemd/system, mode: "0644"}
+      loop_control:
+        label: "{{ item.src }}"
+
+    # On the server, so that it also works if this run or the connection ends before the check
+    - name: Let the server go back in 5 minutes
+      ansible.builtin.command: /usr/local/sbin/bumsible-undo later /etc/pam.d/sshd
+      changed_when: true
+
+    - name: Change the line for the login alert in PAM
+      ansible.builtin.lineinfile: *pam_line
+
+    - name: Log in with a new connection
+      ansible.builtin.command: id -un
+      vars:
+        ansible_control_path: none # not the open connection, which is still needed if this one fails
+      become: false
+      timeout: 60 # a login can also hang
+      ignore_unreachable: true # otherwise there would be no rescue
+      changed_when: false
+      register: host_security_new_login
+
+    - name: Check that the new login worked
+      ansible.builtin.assert:
+        that: host_security_new_login is not unreachable
+        fail_msg: "{{ host_security_new_login.msg | default('') | trim }}"
+      when: not ansible_check_mode
+
+    - name: Keep the change
+      ansible.builtin.command: /usr/local/sbin/bumsible-undo never
+      changed_when: true
+  rescue:
+    - name: Go back now
+      ansible.builtin.command: /usr/local/sbin/bumsible-undo now
+      args:
+        removes: /var/lib/bumsible-undo.tar
+      register: host_security_undo
+      ignore_errors: true # then the timer does it
+      ignore_unreachable: true
+
+    - name: Explain what happened
+      ansible.builtin.fail:
+        msg: >-
+          The task "{{ ansible_failed_task.name }}" failed:
+          {{ ansible_failed_result.stderr | default(ansible_failed_result.msg, true) }}.
+          {{ 'The old files are back.' if host_security_undo is success and host_security_undo is not unreachable
+          else 'The server puts the old files back within 5 minutes.' }}
+
+- name: Remove the login alert
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /usr/local/sbin/bumsible-login-alert
+    - /etc/bumsible-login-alert.conf
+  when: host_security_login_alert_urls | length == 0

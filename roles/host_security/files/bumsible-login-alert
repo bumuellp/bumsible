@@ -1,0 +1,5 @@
+#!/bin/sh
+# PAM starts this for every new SSH session, see /etc/pam.d/sshd. The login waits until it ends, so the
+# calls go on in the background.
+text="SSH login on $(uname -n): $PAM_USER from $PAM_RHOST at $(date -u '+%Y-%m-%d %H:%M UTC')"
+curl --silent --max-time 10 --config /etc/bumsible-login-alert.conf --data-raw "$text" </dev/null >/dev/null 2>&1 &

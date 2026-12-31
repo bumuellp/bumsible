@@ -1,0 +1,10 @@
+[Unit]
+Description=Put back the old files for SSH logins if nobody confirms the new ones
+
+[Timer]
+OnActiveSec=5min
+AccuracySec=1s
+
+[Install]
+# Only while a change waits. So it also ends if the server restarts in between
+WantedBy=timers.target
