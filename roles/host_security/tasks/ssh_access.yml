@@ -34,18 +34,44 @@
   changed_when: false
   register: host_security_pam
 
+- name: Look for other SSH keys
+  ansible.builtin.command:
+    argv: "{{ ['grep', '-HavxF', '-f', '-'] + files + files | map('regex_replace', '$', '2') }}"
+    stdin: "{{ host_security_key_lines | join('\n') }}\n" # the empty line at the end ignores empty lines
+  vars: # sshd also reads authorized_keys2
+    files: "{{ host_security_keys.results | map(attribute='keyfile') | unique }}"
+  register: host_security_key_check
+  changed_when: false
+  # Most servers have no authorized_keys2
+  failed_when: host_security_key_check.stderr_lines | reject('search', 'No such file') | length > 0
+  check_mode: false
+  when: host_security_ssh_public_keys_exclusive | bool
+
+- name: Show which SSH keys are removed
+  ansible.builtin.debug: # file, type and comment
+    msg: "{{ host_security_other_keys | map('regex_replace', '^([^:]+):(.*?\\s)??(\\S+-\\S+)\\s+AAAA\\S+', '\\1: \\3') }}"
+  when: host_security_other_keys | length > 0
+
+- name: Find out who is logged in
+  ansible.builtin.command: id -un
+  become: false
+  register: host_security_current_user
+  changed_when: false
+  check_mode: false
+  when: host_security_changed_files | length > 0
+
 - name: Check that the change can be tested and undone
   ansible.builtin.assert:
     that:
       - ansible_facts['service_mgr'] == 'systemd'
       - ansible_connection | default('ssh') is search('ssh|smart|paramiko')
     fail_msg: >-
-      The login alert changes how logins work. If a new login fails, a timer of systemd puts the old file back.
-      That needs a server with systemd that Ansible reaches over SSH, not a container.
-  when: host_security_pam.msg | length > 0
+      The login alert and removing SSH keys change who can log in, and how. If a new login fails, a timer of
+      systemd puts the old files back. That needs a server with systemd that Ansible reaches over SSH, not a container.
+  when: host_security_changed_files | length > 0
 
 - name: Change it, and go back if a new login fails
-  when: host_security_pam.msg | length > 0
+  when: host_security_changed_files | length > 0
   block:
     - name: Install the way back
       ansible.builtin.copy:
@@ -61,16 +87,25 @@
 
     # On the server, so that it also works if this run or the connection ends before the check
     - name: Let the server go back in 5 minutes
-      ansible.builtin.command: /usr/local/sbin/bumsible-undo later /etc/pam.d/sshd
+      ansible.builtin.command:
+        argv: "{{ ['/usr/local/sbin/bumsible-undo', 'later'] + host_security_changed_files }}"
       changed_when: true
 
     - name: Change the line for the login alert in PAM
       ansible.builtin.lineinfile: *pam_line
 
+    - name: Remove all other SSH keys
+      ansible.builtin.copy:
+        dest: "{{ item }}"
+        content: "{{ host_security_key_lines | join('\n') }}\n"
+        mode: "0600"
+      loop: "{{ host_security_changed_files | difference(['/etc/pam.d/sshd']) }}"
+
     - name: Log in with a new connection
       ansible.builtin.raw: id -un # other modules can log in up to 6 times, and each one sends an alert
       vars:
         ansible_control_path: none # not the open connection, which is still needed if this one fails
+        ansible_user: "{{ host_security_next_user }}"
       become: false
       timeout: 60 # a login can also hang
       ignore_unreachable: true # otherwise there would be no rescue
@@ -79,8 +114,12 @@
 
     - name: Check that the new login worked
       ansible.builtin.assert:
-        that: host_security_new_login is not unreachable
-        fail_msg: "{{ host_security_new_login.msg | default('') | trim }}"
+        that:
+          - host_security_new_login is not unreachable
+          - host_security_new_login.stdout | trim == host_security_next_user
+        fail_msg: >-
+          {{ host_security_new_login.msg | default('', true) | trim or 'Ansible still logs in as '
+          ~ host_security_new_login.stdout | trim ~ '. Set ansible_user in the inventory and not with -e' }}
       when: not ansible_check_mode
 
     - name: Keep the change

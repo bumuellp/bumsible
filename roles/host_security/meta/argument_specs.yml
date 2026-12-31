@@ -27,6 +27,11 @@ argument_specs:
           Authorized SSH public keys installed for host_security_login_user, and for
           host_security_admin_user only when host_security_ssh_allow_admin_login is true
           or both users are the same.
+      host_security_ssh_public_keys_exclusive:
+        type: bool
+        description: >-
+          Whether all other keys of these users are removed. Keys of other users such as root stay. The keys have
+          to be written out in host_security_ssh_public_keys, not as addresses or files. Needs a server with systemd.
       host_security_sudo_group:
         type: str
         description: Group granting sudo to host_security_admin_user (sudo on Debian family, wheel otherwise).

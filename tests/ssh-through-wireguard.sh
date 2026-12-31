@@ -39,6 +39,7 @@ cat >"$work/group_vars/servers.yml" <<-EOF
 	host_security_login_user: admin
 	host_security_admin_sudo_nopasswd: false
 	host_security_ssh_public_keys: ["$(cat "$work/ssh.pub")"]
+	host_security_ssh_public_keys_exclusive: true
 	host_security_ufw_public_ports: [{port: 51820, proto: udp}]
 	host_security_login_alert_urls: ["http://192.0.2.1/"]
 EOF
@@ -99,6 +100,8 @@ grep -A1 'Wait until the tunnel is started' "$work/log" | grep -q '^skipping' ||
 
 echo "A run was interrupted before it restarted the tunnel and reloaded sshd: the next one does both"
 on_server touch /etc/ssh/sshd_config.d/00-bumsible-hardening.conf
+on_server sh -c 'sed s/owner@/lost@/ ~admin/.ssh/authorized_keys >>~admin/.ssh/authorized_keys2'
+on_server sh -c 'cat /etc/ssh/ssh_host_ed25519_key.pub >>~admin/.ssh/authorized_keys' # any other key
 removed="$(on_laptop sh -c 'wg genkey | wg pubkey')"
 on_server wg set wg0 peer "$removed" allowed-ips 10.200.0.9/32
 on_server ip link set wg0 mtu 1300
@@ -106,6 +109,7 @@ run_playbook
 on_server ip link show wg0 | grep -q ' mtu 1420 ' || fail "the tunnel has the old MTU"
 if on_server wg show wg0 peers | grep -q "$removed"; then fail "a removed laptop can still connect"; fi
 [ -z "$(on_server find /etc/ssh/sshd_config.d -name '00-*' -newer /run/sshd.pid)" ] || fail "sshd was not reloaded"
+[ "$(on_server sh -c 'sort -u ~admin/.ssh/authorized_keys*')" = "$(cat "$work/ssh.pub")" ] || fail "an old SSH key still works"
 
 echo "A second laptop, with an address that needs a route: the tunnel goes on without a restart"
 interface="$(on_server cat /sys/class/net/wg0/ifindex)" # a restart creates a new one

@@ -32,8 +32,9 @@ on_laptop sh -c 'cat >/srv/listen.py' <<-'EOF'
 EOF
 docker exec -d "$laptop" python3 /srv/listen.py
 
+# log_in <command> [seconds] [key]
 log_in() {
-	timeout "${2:-20}" ssh -n -o ProxyCommand="docker exec -i $laptop nc -N %h %p" -i "$work/ssh" -o IdentitiesOnly=yes \
+	timeout "${2:-20}" ssh -n -o ProxyCommand="docker exec -i $laptop nc -N %h %p" -i "${3:-$work/ssh}" -o IdentitiesOnly=yes \
 		-o UserKnownHostsFile="$work/known-hosts" -o LogLevel=ERROR "admin@$public" "$1"
 }
 
@@ -186,6 +187,68 @@ on_laptop sh -c 'useradd -m debian && echo "debian ALL=(ALL) NOPASSWD:ALL" >/etc
 playbook_refuses 'needs a server with systemd' "${alert[@]}" -e ansible_host=127.0.0.1 -e ansible_user=debian \
 	-e ansible_ssh_common_args=-oUserKnownHostsFile=/dev/null
 if on_laptop grep -q bumsible /etc/pam.d/sshd; then fail "it has changed PAM"; fi
+
+echo "Old SSH keys: they are only removed with a list of real keys"
+exclusive=(-e host_security_ssh_public_keys_exclusive=true)
+keys=/home/admin/.ssh/authorized_keys
+ssh-keygen -q -t ed25519 -N '' -C lost@laptop -f "$work/lost"
+ssh-keygen -q -t ed25519 -N '' -C typo -f "$work/other"
+docker exec -i "$name" sh -c "cat >>$keys" <"$work/lost.pub"
+docker exec -i "$name" sh -c "sed 's/lost/older/' >${keys}2 && chown admin: ${keys}2 && mkdir -p /root/.ssh && cp ${keys}2 /root/.ssh/authorized_keys" <"$work/other.pub"
+key_files() {
+	on_server sha256sum "$keys" "${keys}2" /root/.ssh/authorized_keys
+}
+before="$(key_files)"
+playbook_refuses 'needs at least one key' "${exclusive[@]}" -e host_security_allow_password_auth=true -e '{host_security_ssh_public_keys: [""]}'
+playbook_refuses 'instead of addresses or files' "${exclusive[@]}" -e '{host_security_ssh_public_keys: ["https://example.com/keys"]}'
+[ "$(key_files)" = "$before" ] || fail "it has changed the keys"
+
+echo "Check mode shows the keys that would be removed"
+run_playbook --check "${exclusive[@]}"
+grep -q "$keys: ssh-ed25519 lost@laptop" "$work/log" || fail "it doesn't show which key it removes"
+[ "$(key_files)" = "$before" ] || fail "it has changed the keys"
+
+echo "The key in use is missing in the list: the run fails, and the old keys come back at once"
+wrong=("${exclusive[@]}" -e "{host_security_ssh_public_keys: ['$(cat "$work/other.pub")']}")
+playbook_refuses 'failed: .*Permission denied.*The old files are back' "${wrong[@]}"
+timer_is_off
+log_in true || fail "the key in use doesn't work anymore"
+log_in true 20 "$work/lost" || fail "the other old key is not back"
+
+echo "The same, and the run ends before it can check the login: the old keys come back by themselves"
+cat >"$work/bin-ssh" <<-EOF
+	#!/bin/bash
+	case "\$*" in *'ControlPath="none"'*) exec -a "$work/ssh" sleep 600 ;; esac
+	exec ssh "\$@"
+EOF
+chmod +x "$work/bin-ssh"
+own_key_is_gone() {
+	file_has_not "$keys" owner@laptop
+}
+ANSIBLE_SSH_EXECUTABLE="$work/bin-ssh" interrupt_run_when own_key_is_gone "${wrong[@]}"
+if log_in true; then fail "the test is wrong, the key should not work now"; fi
+wait_for 40 file_has "$keys" owner@laptop
+wait_for 10 timer_is_done
+timer_is_off
+log_in true || fail "the key in use doesn't work anymore"
+
+echo "Another user logs in from now on, but the check would not use it: nothing changes"
+docker exec -i "$name" sh -c 'useradd -m ops && mkdir ~ops/.ssh && cat >~ops/.ssh/authorized_keys && chown -R ops: ~ops/.ssh' <"$work/lost.pub"
+playbook_refuses 'Set ansible_user in the inventory.*The old files are back' "${exclusive[@]}" -e ansible_user=admin \
+	-e host_security_login_user=ops
+on_server grep -q lost@laptop /home/ops/.ssh/authorized_keys || fail "it has removed the key"
+
+echo "With a complete list, the old keys stop working, but those of root stay"
+root="$(on_server sha256sum /root/.ssh/authorized_keys)"
+run_playbook "${exclusive[@]}"
+grep -q "$keys: ssh-ed25519 lost@laptop" "$work/log" || fail "it doesn't show which key it removes"
+if log_in true 20 "$work/lost" || log_in true 20 "$work/other"; then fail "an old key still works"; fi
+log_in true || fail "the key in use doesn't work anymore"
+[ "$(on_server stat -c '%U %a' "$keys")" = "admin 600" ] || fail "wrong owner or mode"
+[ "$(on_server sha256sum /root/.ssh/authorized_keys)" = "$root" ] || fail "it has changed the keys of root"
+timer_is_off
+run_playbook "${exclusive[@]}"
+grep -Eq 'changed=0 ' "$work/log" || fail "$(grep -B1 -A3 '^changed' "$work/log")"
 
 echo "Restart after updates: a wrong time is refused"
 reboot=(-e linux_baseline_automatic_updates=true -e linux_baseline_automatic_reboot=true)
