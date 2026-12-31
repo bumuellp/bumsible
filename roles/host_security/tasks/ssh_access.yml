@@ -68,7 +68,7 @@
       ansible.builtin.lineinfile: *pam_line
 
     - name: Log in with a new connection
-      ansible.builtin.command: id -un
+      ansible.builtin.raw: id -un # other modules can log in up to 6 times, and each one sends an alert
       vars:
         ansible_control_path: none # not the open connection, which is still needed if this one fails
       become: false
