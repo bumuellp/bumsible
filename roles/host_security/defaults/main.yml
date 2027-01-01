@@ -5,6 +5,7 @@ host_security_admin_sudo_nopasswd: true
 host_security_admin_password_hash: ""
 host_security_ssh_port: 22
 host_security_ssh_public_keys: []
+host_security_ssh_public_keys_exclusive: false
 host_security_allow_password_auth: false
 host_security_permit_root_login: false
 host_security_ssh_allow_admin_login: false

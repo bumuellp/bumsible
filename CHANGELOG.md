@@ -7,6 +7,7 @@ All notable changes to this collection are documented here. Versions follow [Sem
 ### New
 
 - `host_security`: `host_security_login_alert_urls` reports every SSH login, for example to ntfy or Healthchecks.io. If a new login doesn't work after this change, the server goes back by itself. It is off by default.
+- `host_security`: `host_security_ssh_public_keys_exclusive` removes all SSH keys that are not in `host_security_ssh_public_keys`, and brings them back if a new login fails. It is off by default.
 - `linux_baseline`: `linux_baseline_automatic_reboot` restarts the server at `linux_baseline_automatic_reboot_time` if an automatic update needs it. It is off by default.
 
 ## v2.2.0

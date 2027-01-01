@@ -11,6 +11,16 @@
       - (host_security_allow_password_auth | bool) or (host_security_ssh_public_keys | length > 0)
     fail_msg: "Refusing to disable password authentication when host_security_ssh_public_keys is empty."
 
+- name: Check the list of SSH keys before all others are removed
+  ansible.builtin.assert:
+    that:
+      - host_security_key_lines | length > 0
+      - host_security_key_lines | select('match', 'http|file') | length == 0
+    fail_msg: >-
+      host_security_ssh_public_keys_exclusive needs at least one key in host_security_ssh_public_keys, and the keys
+      themselves instead of addresses or files.
+  when: host_security_ssh_public_keys_exclusive | bool
+
 - name: Ensure security packages are installed (Debian/Ubuntu)
   ansible.builtin.apt:
     name: >-
@@ -52,10 +62,8 @@
     user: "{{ item.0 }}"
     key: "{{ item.1 }}"
     state: present
-  loop: >-
-    {{ (([host_security_login_user]
-    + ([host_security_admin_user] if (host_security_ssh_allow_admin_login | bool) else [])) | unique)
-    | product(host_security_ssh_public_keys) | list }}
+  loop: "{{ host_security_key_users | product(host_security_ssh_public_keys) | list }}"
+  register: host_security_keys
   when: host_security_ssh_public_keys | length > 0
 
 - name: Configure sudoers policy for administrator user

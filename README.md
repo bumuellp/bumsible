@@ -140,6 +140,21 @@ host_security_login_alert_urls:
 - **The addresses are secrets,** because they are enough to send false alerts. On the server, only root can read them. Keep them in Ansible Vault.
 - **Updates of OpenSSH** are installed as before. Only if a new version also changes `/etc/pam.d/sshd`, `unattended-upgrades` skips it and writes "has conffile prompt" into its log. Then run `apt upgrade` and keep your version of the file.
 
+### Remove old SSH keys
+
+By default, `host_security` only adds keys. The key of a lost laptop still works, even if it is no longer in the list. With this option, the list is complete, and all other keys are removed:
+
+```yaml
+host_security_ssh_public_keys_exclusive: true
+host_security_ssh_public_keys:
+  - ssh-ed25519 AAAA... laptop
+```
+
+- **For which users:** `host_security_login_user`, and `host_security_admin_user` if it may log in over SSH. The keys of root and all other users stay.
+- **It can't lock you out,** in the same way as the login alert: Ansible logs in with a new connection and the user of the next run. Only if that works, the old keys are gone for good. It can only test the key of the computer that it runs on, so compare the keys of your other computers yourself. `--check` shows which keys would be removed.
+- **If it fails** although your key is in the list, `host_security_login_user` may be another user than before. sshd doesn't let this user in until the role has finished once. Run it without the option first.
+- **Open connections stay open.** After a theft, also restart the server.
+
 ### Automatic updates and restarts
 
 A new kernel is only used after a restart. This restarts the server at 4 in the morning if an update needs it:
