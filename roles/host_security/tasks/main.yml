@@ -90,16 +90,21 @@
 # If a run is interrupted before the reload, the next run has nothing to change and would not reload it either.
 # sshd writes its PID file whenever it loads its configuration. Without one, there is nothing to compare
 - name: Check whether sshd has loaded this configuration
-  ansible.builtin.shell: |
+  ansible.builtin.shell: >-
     [ ! -e /run/sshd.pid ] || find /etc/ssh/sshd_config.d/00-bumsible-hardening.conf -newer /run/sshd.pid
-    if systemctl is-active --quiet ssh.socket 2>/dev/null; then
-      case "$(systemctl show --property=Listen ssh.socket)" in
-      *:{{ host_security_ssh_port }}\ *) ;;
-      *) echo "systemd listens on another port" ;;
-      esac
-    fi
   register: host_security_unloaded_config
   changed_when: host_security_unloaded_config.stdout | length > 0
+  notify: Reload sshd
+
+# Since Ubuntu 22.10, systemd listens on the SSH port, and reads it from the configuration of sshd
+- name: Look whether systemd listens on another SSH port
+  ansible.builtin.systemd_service:
+    name: ssh.socket
+  register: host_security_ssh_socket
+  changed_when: >-
+    host_security_ssh_socket.status.ActiveState | default('') == 'active'
+    and ':' ~ host_security_ssh_port ~ ' ' not in host_security_ssh_socket.status.Listen | default('')
+  when: ansible_facts['service_mgr'] == 'systemd'
   notify: Reload sshd
 
 # Only now, because the SSH port can be a new one. If UFW closed the old one first, an error before the end of the run,

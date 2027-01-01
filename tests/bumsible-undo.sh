@@ -2,9 +2,14 @@
 # Tests the script that puts old files back, in seconds and without Ansible. Needs docker.
 set -euo pipefail
 
-exec docker run --rm -i --tmpfs /small:size=64k \
-	-v "$(cd "$(dirname "$0")/.." && pwd)/roles/host_security/files/bumsible-undo:/usr/local/sbin/bumsible-undo:ro" \
-	debian:13 bash -euo pipefail -s <<'EOF'
+# It runs itself again in a container, because it changes the files for logins
+if [ "${1:-}" != --in-container ]; then
+	here="$(cd "$(dirname "$0")" && pwd)"
+	exec docker run --rm --tmpfs /small:size=64k -v "$here:/tests:ro" \
+		-v "$here/../roles/host_security/files/bumsible-undo:/usr/local/sbin/bumsible-undo:ro" \
+		debian:13 /tests/bumsible-undo.sh --in-container
+fi
+
 fail() {
 	echo "FAILED: $*" >&2
 	exit 1
@@ -106,4 +111,3 @@ bumsible-undo change $pam
 bumsible-undo now
 [ "$(readlink $pam)" = /etc/target ] || fail "the link is not back"
 echo "OK"
-EOF
