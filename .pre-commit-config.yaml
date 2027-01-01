@@ -1,12 +1,13 @@
 ---
 repos:
   - repo: https://github.com/bumuellp/cabumtain-hook
-    rev: v1.12.0
+    rev: v1.13.0
     hooks:
       - id: commit-msg
         stages: [commit-msg]
       - id: secret-scan
       - id: yaml-xml-lint
       - id: ansible-lint
+      - id: systemd-lint
       - id: trivy-config
       - id: trivy-fs

@@ -1,0 +1,45 @@
+---
+# The hook systemd-lint only checks plain units. These are valid once Ansible has filled them in
+- name: Check the systemd units from templates
+  hosts: all
+  gather_facts: false
+  vars:
+    units: /root/units
+  tasks:
+    - name: Create the folders
+      ansible.builtin.file:
+        path: "{{ units }}/k3s.service.d"
+        state: directory
+        mode: "0755"
+
+    - name: Fill in the unit of lxc_nested_containers
+      ansible.builtin.template:
+        src: ../roles/lxc_nested_containers/templates/lxc-nested-containers.service.j2
+        dest: "{{ units }}/{{ item.name }}.service"
+        mode: "0644"
+      vars:
+        lxc_nested_containers_before_units: "{{ item.before | default([]) }}"
+        lxc_nested_containers_create_dev_kmsg: "{{ item.kmsg }}"
+        lxc_nested_containers_make_root_rshared: "{{ item.rshared }}"
+      loop:
+        - { name: lxc-both, kmsg: true, rshared: true, before: [k3s.service] }
+        - { name: lxc-only-kmsg, kmsg: true, rshared: false }
+        - { name: lxc-only-rshared, kmsg: false, rshared: true }
+
+    - name: Create a small K3s service, which the override belongs to
+      ansible.builtin.copy:
+        content: |
+          [Service]
+          ExecStart=/bin/true
+        dest: "{{ units }}/k3s.service"
+        mode: "0644"
+
+    - name: Fill in the override of k3s
+      ansible.builtin.template:
+        src: ../roles/k3s/templates/systemd-override.conf.j2
+        dest: "{{ units }}/k3s.service.d/override.conf"
+        mode: "0644"
+
+    - name: Check the units
+      ansible.builtin.shell: systemd-analyze verify --man=no --recursive-errors=no {{ units }}/*.service
+      changed_when: false
