@@ -1,16 +1,25 @@
 #!/bin/sh
-# Puts files back unless somebody confirms that the server is still reachable with the new ones.
-#   later FILE...  saves the files and puts them back in 5 minutes. A restart of the server starts that time again
-#   now            puts them back
-#   never          keeps the new ones
+# Changes files, and puts the old ones back unless somebody confirms that the server is still reachable.
+#   copy FILE...    copies the files to /var/lib/bumsible-new, where they can be edited without any effect
+#   change FILE...  replaces the files with these copies, and puts the old ones back in 5 minutes. A restart of the
+#                   server starts that time again
+#   now             puts them back
+#   never           keeps the new ones
 set -eu
 umask 077
 saved=/var/lib/bumsible-undo.tar
+new=/var/lib/bumsible-new
 exec 9>/run/bumsible-undo.lock
 flock 9 # the timer can end at the same moment as "never"
 
 case "$1" in
-later)
+copy)
+	shift
+	rm -rf "$new"
+	mkdir "$new"
+	cp -aL --parents "$@" "$new"
+	;;
+change)
 	shift
 	if [ -e "$saved" ]; then
 		echo "An older change still waits: bumsible-undo now, or never" >&2
@@ -22,6 +31,12 @@ later)
 	systemctl restart bumsible-undo.timer
 	mv "$saved.new" "$saved"
 	sync # otherwise a power cut could lose this, but not the change that comes next
+	for file in "$@"; do
+		part="$(mktemp "$file.XXXXXX")" # a login never sees half a file
+		cp -a "$new$file" "$part"
+		mv -f "$part" "$file"
+	done
+	rm -r "$new"
 	;;
 now)
 	if [ -e "$saved" ]; then

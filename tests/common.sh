@@ -3,6 +3,8 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+image="${IMAGE:-debian:13}"
+built="bumsible-test-${image//:/-}"
 work="$(mktemp -d)"
 name="bumsible-test-$$"
 laptop="$name-laptop"
@@ -21,8 +23,8 @@ on_laptop() {
 	docker exec -i "$laptop" "$@"
 }
 
-docker build -q -t bumsible-test - >/dev/null <<-EOF
-	FROM debian:13
+docker build -q -t "$built" - >/dev/null <<-EOF
+	FROM $image
 	# The roles need most of these. Installing them here saves two minutes per test
 	RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends systemd systemd-sysv dbus python3 sudo \
 		openssh-server iproute2 iptables wireguard-tools ufw netcat-openbsd libpam-systemd curl gnupg ca-certificates jq \
@@ -31,8 +33,8 @@ docker build -q -t bumsible-test - >/dev/null <<-EOF
 EOF
 # Its own network, so that the server keeps its address after a reboot
 docker network create "$name" >/dev/null
-docker run -d --name "$name" --network "$name" --privileged --tmpfs /run --tmpfs /tmp --memory 1g bumsible-test >/dev/null
-docker run -d --name "$laptop" --network "$name" --cap-add NET_ADMIN --memory 256m bumsible-test sleep infinity >/dev/null
+docker run -d --name "$name" --network "$name" --privileged --tmpfs /run --tmpfs /tmp --memory 1g "$built" >/dev/null
+docker run -d --name "$laptop" --network "$name" --cap-add NET_ADMIN --memory 256m "$built" sleep infinity >/dev/null
 public="$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$name")"
 
 ssh-keygen -q -t ed25519 -N '' -C owner@laptop -f "$work/ssh"

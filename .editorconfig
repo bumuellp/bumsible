@@ -13,3 +13,9 @@ indent_size = 2
 
 [*.md]
 trim_trailing_whitespace = false
+
+[*.sh]
+indent_style = tab
+
+[roles/host_security/files/bumsible-*]
+indent_style = tab

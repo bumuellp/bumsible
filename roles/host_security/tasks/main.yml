@@ -46,16 +46,6 @@
     - host_security_manage_ufw | bool
     - host_security_ssh_interface | length > 0
 
-- name: Remove public SSH access from UFW
-  community.general.ufw:
-    rule: allow
-    port: "{{ host_security_ssh_port | string }}"
-    proto: tcp
-    delete: true
-  when:
-    - host_security_manage_ufw | bool
-    - host_security_ssh_interface | length > 0
-
 - name: Configure explicit routed interface forwarding rules in UFW
   community.general.ufw:
     rule: allow
@@ -79,11 +69,6 @@
   when:
     - host_security_manage_ufw | bool
     - host_security_ufw_route_cidrs | length > 0
-
-- name: Enable UFW firewall
-  community.general.ufw:
-    state: enabled
-  when: host_security_manage_ufw | bool
 
 - name: Ensure /run/sshd and /etc/ssh/sshd_config.d exist for sshd validation
   ansible.builtin.file:
@@ -110,3 +95,34 @@
   register: host_security_unloaded_config
   changed_when: host_security_unloaded_config.stdout | length > 0
   notify: Reload sshd
+
+# Since Ubuntu 22.10, systemd listens on the SSH port, and reads it from the configuration of sshd
+- name: Look whether systemd listens on another SSH port
+  ansible.builtin.systemd_service:
+    name: ssh.socket
+  register: host_security_ssh_socket
+  changed_when: >-
+    host_security_ssh_socket.status.ActiveState | default('') == 'active'
+    and ':' ~ host_security_ssh_port ~ ' ' not in host_security_ssh_socket.status.Listen | default('')
+  when: ansible_facts['service_mgr'] == 'systemd'
+  notify: Reload sshd
+
+# Only now, because the SSH port can be a new one. If UFW closed the old one first, an error before the end of the run,
+# where handlers normally run, would lock everybody out
+- name: Use the new SSH configuration now
+  ansible.builtin.meta: flush_handlers
+
+- name: Remove public SSH access from UFW
+  community.general.ufw:
+    rule: allow
+    port: "{{ host_security_ssh_port | string }}"
+    proto: tcp
+    delete: true
+  when:
+    - host_security_manage_ufw | bool
+    - host_security_ssh_interface | length > 0
+
+- name: Enable UFW firewall
+  community.general.ufw:
+    state: enabled
+  when: host_security_manage_ufw | bool

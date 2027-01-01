@@ -3,6 +3,14 @@
   ansible.builtin.service:
     name: "{{ 'ssh' if ansible_facts['os_family'] == 'Debian' else 'sshd' }}"
     state: reloaded
+  notify: Listen on the SSH port
+
+- name: Listen on the SSH port
+  ansible.builtin.systemd_service:
+    name: ssh.socket
+    daemon_reload: true
+    state: restarted
+  when: host_security_ssh_socket.status.ActiveState | default('') == 'active'
 
 - name: Reload ufw
   community.general.ufw:
