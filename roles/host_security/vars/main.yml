@@ -25,10 +25,13 @@ host_security_key_lines: >-
 # Keys on the server that are not in the list, as "file:line"
 host_security_other_keys: "{{ host_security_key_check.stdout_lines | default([]) | reject('match', '[^:]+:\\s*#') }}"
 host_security_changed_files: >-
-  {{ (['/etc/pam.d/sshd'] if host_security_pam.msg | length > 0 else [])
+  {{ (['/etc/pam.d/sshd'] if host_security_pam.msg not in ['', 'file not present'] else [])
   + (host_security_other_keys | map('regex_replace', ':.*', '') | unique) }}
 # The login has to work for the user of the next run. On a fresh server, that is not the one of this run
 host_security_next_user: >-
   {{ host_security_login_user
   if host_security_other_keys and host_security_current_user.stdout not in host_security_allowed_users
   else host_security_current_user.stdout }}
+
+# Where bumsible-undo expects the new files. Check mode has no copies, so it compares with the real ones
+host_security_new_files: "{{ '' if ansible_check_mode else '/var/lib/bumsible-new' }}"

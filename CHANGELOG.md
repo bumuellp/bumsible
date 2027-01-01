@@ -10,6 +10,11 @@ All notable changes to this collection are documented here. Versions follow [Sem
 - `host_security`: `host_security_ssh_public_keys_exclusive` removes all SSH keys that are not in `host_security_ssh_public_keys`, and brings them back if a new login fails. It is off by default.
 - `linux_baseline`: `linux_baseline_automatic_reboot` restarts the server at `linux_baseline_automatic_reboot_time` if an automatic update needs it. It is off by default.
 
+### Fixed
+
+- `host_security`: with a new SSH port, an error later in the run could lock you out, because the firewall already used the new port and sshd didn't. Now sshd changes first, and the firewall closes the old port after that.
+- `host_security`: on Ubuntu 22.10 and later, a new SSH port had no effect, but the firewall blocked the old one. There, systemd listens on the port, and it is now restarted, too.
+
 ## v2.2.0
 
 No variable was renamed or removed. But the playbook `ssh_through_wireguard` is stricter now. Before you run it again on a server that already uses it:

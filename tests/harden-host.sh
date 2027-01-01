@@ -111,7 +111,8 @@ broken="session required pam_exec.so /bin/false bumsible-login-alert"
 hanging="session required pam_exec.so /usr/bin/tail -f /dev/null bumsible-login-alert"
 
 echo "PAM refuses every new login: the run fails, and the old file comes back at once"
-playbook_refuses 'failed: .*The old files are back' "${alert[@]}" -e "{host_security_login_alert_pam_line: '$broken'}"
+# With its own ControlPath, a new login could use the open connection and always work
+ANSIBLE_SSH_ARGS="-o ControlMaster=auto -o ControlPersist=60s -o ControlPath=$work/%C" playbook_refuses 'failed: .*The old files are back' "${alert[@]}" -e "{host_security_login_alert_pam_line: '$broken'}"
 [ "$(on_server sha256sum /etc/pam.d/sshd /etc/pam.d/login)" = "$pam" ] || fail "PAM is still changed"
 timer_is_off
 log_in true || fail "no login is possible"
@@ -135,8 +136,10 @@ timer_is_off
 log_in true || fail "no login is possible"
 
 echo "The next run comes before the time is over: it goes back first, and the timer undoes nothing of it"
-on_server /usr/local/sbin/bumsible-undo later /etc/pam.d/sshd
-on_server sh -c 'echo "# unfinished" >>/etc/pam.d/sshd'
+on_server sh -ec 'bumsible-undo copy /etc/pam.d/sshd
+	echo "# unfinished" >>/var/lib/bumsible-new/etc/pam.d/sshd
+	bumsible-undo change /etc/pam.d/sshd
+	grep unfinished /etc/pam.d/sshd' >/dev/null
 run_playbook "${alert[@]}" -vvv --diff
 if on_server grep -q unfinished /etc/pam.d/sshd; then fail "the unfinished change is still there"; fi
 timer_is_off
@@ -218,7 +221,7 @@ log_in true 20 "$work/lost" || fail "the other old key is not back"
 echo "The same, and the run ends before it can check the login: the old keys come back by themselves"
 cat >"$work/bin-ssh" <<-EOF
 	#!/bin/bash
-	case "\$*" in *'ControlPath="none"'*) exec -a "$work/ssh" sleep 600 ;; esac
+	case "\$*" in *ControlPath=none*) exec -a "$work/ssh" sleep 600 ;; esac
 	exec ssh "\$@"
 EOF
 chmod +x "$work/bin-ssh"

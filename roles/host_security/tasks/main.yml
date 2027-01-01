@@ -46,16 +46,6 @@
     - host_security_manage_ufw | bool
     - host_security_ssh_interface | length > 0
 
-- name: Remove public SSH access from UFW
-  community.general.ufw:
-    rule: allow
-    port: "{{ host_security_ssh_port | string }}"
-    proto: tcp
-    delete: true
-  when:
-    - host_security_manage_ufw | bool
-    - host_security_ssh_interface | length > 0
-
 - name: Configure explicit routed interface forwarding rules in UFW
   community.general.ufw:
     rule: allow
@@ -80,11 +70,6 @@
     - host_security_manage_ufw | bool
     - host_security_ufw_route_cidrs | length > 0
 
-- name: Enable UFW firewall
-  community.general.ufw:
-    state: enabled
-  when: host_security_manage_ufw | bool
-
 - name: Ensure /run/sshd and /etc/ssh/sshd_config.d exist for sshd validation
   ansible.builtin.file:
     path: "{{ item }}"
@@ -105,8 +90,34 @@
 # If a run is interrupted before the reload, the next run has nothing to change and would not reload it either.
 # sshd writes its PID file whenever it loads its configuration. Without one, there is nothing to compare
 - name: Check whether sshd has loaded this configuration
-  ansible.builtin.shell: >-
+  ansible.builtin.shell: |
     [ ! -e /run/sshd.pid ] || find /etc/ssh/sshd_config.d/00-bumsible-hardening.conf -newer /run/sshd.pid
+    if systemctl is-active --quiet ssh.socket 2>/dev/null; then
+      case "$(systemctl show --property=Listen ssh.socket)" in
+      *:{{ host_security_ssh_port }}\ *) ;;
+      *) echo "systemd listens on another port" ;;
+      esac
+    fi
   register: host_security_unloaded_config
   changed_when: host_security_unloaded_config.stdout | length > 0
   notify: Reload sshd
+
+# Only now, because the SSH port can be a new one. If UFW closed the old one first, an error before the end of the run,
+# where handlers normally run, would lock everybody out
+- name: Use the new SSH configuration now
+  ansible.builtin.meta: flush_handlers
+
+- name: Remove public SSH access from UFW
+  community.general.ufw:
+    rule: allow
+    port: "{{ host_security_ssh_port | string }}"
+    proto: tcp
+    delete: true
+  when:
+    - host_security_manage_ufw | bool
+    - host_security_ssh_interface | length > 0
+
+- name: Enable UFW firewall
+  community.general.ufw:
+    state: enabled
+  when: host_security_manage_ufw | bool

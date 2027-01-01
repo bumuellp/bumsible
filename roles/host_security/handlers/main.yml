@@ -3,6 +3,17 @@
   ansible.builtin.service:
     name: "{{ 'ssh' if ansible_facts['os_family'] == 'Debian' else 'sshd' }}"
     state: reloaded
+  notify: Listen on the SSH port
+
+# Since Ubuntu 22.10, systemd listens on the SSH port, and reads it from the configuration of sshd
+- name: Listen on the SSH port
+  ansible.builtin.shell: |
+    if systemctl is-active --quiet ssh.socket; then
+      systemctl daemon-reload && systemctl restart ssh.socket && echo changed
+    fi
+  register: host_security_ssh_socket
+  changed_when: host_security_ssh_socket.stdout | length > 0
+  when: ansible_facts['service_mgr'] == 'systemd'
 
 - name: Reload ufw
   community.general.ufw:

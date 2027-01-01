@@ -26,7 +26,7 @@
 
 - name: Look whether PAM has to be changed
   ansible.builtin.lineinfile: &pam_line
-    path: /etc/pam.d/sshd
+    path: "{{ folder | default('') }}/etc/pam.d/sshd"
     regexp: bumsible-login-alert
     line: "{{ host_security_login_alert_pam_line }}"
     state: "{{ 'present' if host_security_login_alert_urls | length > 0 else 'absent' }}"
@@ -43,6 +43,7 @@
   register: host_security_key_check
   changed_when: false
   # Most servers have no authorized_keys2
+  environment: {LC_ALL: C}
   failed_when: host_security_key_check.stderr_lines | reject('search', 'No such file') | length > 0
   check_mode: false
   when: host_security_ssh_public_keys_exclusive | bool
@@ -70,6 +71,11 @@
       systemd puts the old files back. That needs a server with systemd that Ansible reaches over SSH, not a container.
   when: host_security_changed_files | length > 0
 
+- name: Look up the options for ssh, which the check of the new login extends
+  ansible.builtin.set_fact:
+    host_security_ssh_args: "{{ lookup('ansible.builtin.config', 'ssh_args', plugin_type='connection', plugin_name='ssh') }}"
+  when: host_security_changed_files | length > 0
+
 - name: Change it, and go back if a new login fails
   when: host_security_changed_files | length > 0
   block:
@@ -85,26 +91,38 @@
       loop_control:
         label: "{{ item.src }}"
 
-    # On the server, so that it also works if this run or the connection ends before the check
-    - name: Let the server go back in 5 minutes
+    - name: Copy the files
       ansible.builtin.command:
-        argv: "{{ ['/usr/local/sbin/bumsible-undo', 'later'] + host_security_changed_files }}"
+        argv: "{{ ['/usr/local/sbin/bumsible-undo', 'copy'] + host_security_changed_files }}"
       changed_when: true
 
     - name: Change the line for the login alert in PAM
       ansible.builtin.lineinfile: *pam_line
+      vars:
+        folder: "{{ host_security_new_files }}"
+      when: "'/etc/pam.d/sshd' in host_security_changed_files"
 
     - name: Remove all other SSH keys
       ansible.builtin.copy:
-        dest: "{{ item }}"
+        dest: "{{ host_security_new_files }}{{ item }}"
         content: "{{ host_security_key_lines | join('\n') }}\n"
         mode: "0600"
       loop: "{{ host_security_changed_files | difference(['/etc/pam.d/sshd']) }}"
 
+    # In one step, so that the time can't be over before the change. And on the server, so that it also goes back if
+    # this run or the connection ends before the check
+    - name: Use the new files, and let the server go back in 5 minutes
+      ansible.builtin.command:
+        argv: "{{ ['/usr/local/sbin/bumsible-undo', 'change'] + host_security_changed_files }}"
+      changed_when: true
+
     - name: Log in with a new connection
       ansible.builtin.raw: id -un # other modules can log in up to 6 times, and each one sends an alert
       vars:
-        ansible_control_path: none # not the open connection, which is still needed if this one fails
+        # Not the open connection, which is still needed if this one fails. The first ControlPath counts for ssh, so
+        # ansible_control_path alone has no effect if ssh_args in ansible.cfg has one, too
+        ansible_control_path: none
+        ansible_ssh_args: "-o ControlPath=none {{ host_security_ssh_args }}"
         ansible_user: "{{ host_security_next_user }}"
       become: false
       timeout: 60 # a login can also hang

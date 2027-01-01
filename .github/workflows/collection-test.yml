@@ -23,6 +23,27 @@ jobs:
       container-playbooks-glob: "tests/run-*.yml"
       cache: true
 
+  bumsible-undo:
+    name: Put Back Old Files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: tests/bumsible-undo.sh
+
+  new-ssh-port:
+    name: New SSH Port
+    strategy:
+      matrix:
+        image: ["debian:13", "ubuntu:24.04"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      IMAGE: ${{ matrix.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: tests/new-ssh-port.sh
+
   harden-host:
     name: Harden Host
     runs-on: ubuntu-latest

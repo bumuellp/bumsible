@@ -8,6 +8,7 @@ repos:
       - id: secret-scan
       - id: yaml-xml-lint
       - id: ansible-lint
+      - id: shell-lint
       - id: systemd-lint
       - id: trivy-config
       - id: trivy-fs
