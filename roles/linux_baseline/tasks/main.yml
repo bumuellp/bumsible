@@ -1,4 +1,14 @@
 ---
+- name: Check the settings of the automatic restart
+  ansible.builtin.assert:
+    that:
+      - linux_baseline_automatic_updates | bool
+      - linux_baseline_automatic_reboot_time | string is match('^([01][0-9]|2[0-3]):[0-5][0-9]$')
+    fail_msg: >-
+      linux_baseline_automatic_reboot needs linux_baseline_automatic_updates=true and a time such as "04:00" in
+      linux_baseline_automatic_reboot_time. Without quotes, YAML can read a time as a number.
+  when: linux_baseline_automatic_reboot | bool
+
 - name: Update apt cache and install baseline packages on Debian-family hosts
   ansible.builtin.apt:
     name: "{{ linux_baseline_packages }}"
@@ -42,3 +52,19 @@
       APT::Periodic::Unattended-Upgrade "1";
     mode: "0644"
   when: linux_baseline_automatic_updates | bool and ansible_facts['os_family'] == 'Debian'
+
+- name: Restart if an update needs it
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/60bumsible-automatic-reboot
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "{{ linux_baseline_automatic_reboot_time }}";
+      Unattended-Upgrade::Automatic-Reboot-WithUsers "false";
+    mode: "0644"
+  when: linux_baseline_automatic_reboot | bool and ansible_facts['os_family'] == 'Debian'
+
+- name: Don't restart automatically anymore
+  ansible.builtin.file:
+    path: /etc/apt/apt.conf.d/60bumsible-automatic-reboot
+    state: absent
+  when: not (linux_baseline_automatic_reboot | bool) and ansible_facts['os_family'] == 'Debian'

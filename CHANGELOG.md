@@ -2,6 +2,13 @@
 
 All notable changes to this collection are documented here. Versions follow [Semantic Versioning](https://semver.org): breaking changes raise the major version.
 
+## Unreleased
+
+### New
+
+- `host_security`: `host_security_login_alert_urls` reports every SSH login, for example to ntfy or Healthchecks.io. If a new login doesn't work after this change, the server goes back by itself. It is off by default.
+- `linux_baseline`: `linux_baseline_automatic_reboot` restarts the server at `linux_baseline_automatic_reboot_time` if an automatic update needs it. It is off by default.
+
 ## v2.2.0
 
 No variable was renamed or removed. But the playbook `ssh_through_wireguard` is stricter now. Before you run it again on a server that already uses it:

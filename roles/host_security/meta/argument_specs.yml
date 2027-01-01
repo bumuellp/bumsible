@@ -39,6 +39,13 @@ argument_specs:
       host_security_ssh_allow_admin_login:
         type: bool
         description: Whether host_security_admin_user is added to SSH AllowUsers alongside host_security_login_user.
+      host_security_login_alert_urls:
+        type: list
+        elements: str
+        no_log: true
+        description: >-
+          Addresses that get a POST request with a short text for every new SSH session, one after the
+          other. Empty for no alert, which also removes it. Needs a server with systemd.
       host_security_ufw_enabled:
         type: bool
         description: Whether UFW firewall management is desired.

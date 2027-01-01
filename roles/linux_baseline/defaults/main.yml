@@ -6,3 +6,5 @@ linux_baseline_packages: >-
 linux_baseline_sysctl_file: /etc/sysctl.d/99-bumsible-baseline.conf
 linux_baseline_sysctls: {}
 linux_baseline_automatic_updates: false
+linux_baseline_automatic_reboot: false
+linux_baseline_automatic_reboot_time: "04:00"

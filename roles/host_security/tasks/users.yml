@@ -1,4 +1,10 @@
 ---
+# The change that waits was never confirmed. This has to come first, or the timer could undo this run, too
+- name: Go back if an earlier run was interrupted
+  ansible.builtin.command: /usr/local/sbin/bumsible-undo now
+  args:
+    removes: /var/lib/bumsible-undo.tar
+
 - name: Guard against SSH lockout when password auth is disabled
   ansible.builtin.assert:
     that:
@@ -7,7 +13,9 @@
 
 - name: Ensure security packages are installed (Debian/Ubuntu)
   ansible.builtin.apt:
-    name: "{{ ['sudo', 'openssh-server'] + (['ufw'] if (host_security_manage_ufw | bool) else []) }}"
+    name: >-
+      {{ ['sudo', 'openssh-server'] + (['ufw'] if (host_security_manage_ufw | bool) else [])
+      + (['curl'] if host_security_login_alert_urls | length > 0 else []) }}
     state: present
     update_cache: true
     cache_valid_time: 3600
@@ -15,7 +23,9 @@
 
 - name: Ensure security packages are installed (non-Debian)
   ansible.builtin.package:
-    name: "{{ ['sudo', 'openssh-server'] + (['ufw'] if (host_security_manage_ufw | bool) else []) }}"
+    name: >-
+      {{ ['sudo', 'openssh-server'] + (['ufw'] if (host_security_manage_ufw | bool) else [])
+      + (['curl'] if host_security_login_alert_urls | length > 0 else []) }}
     state: present
   when: ansible_facts['os_family'] != 'Debian'
 

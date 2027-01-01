@@ -16,3 +16,11 @@ argument_specs:
       linux_baseline_automatic_updates:
         type: bool
         description: Whether security updates are installed automatically (Debian family only).
+      linux_baseline_automatic_reboot:
+        type: bool
+        description: >-
+          Whether the server restarts if an automatic update needs it, for example a new kernel. Needs
+          linux_baseline_automatic_updates.
+      linux_baseline_automatic_reboot_time:
+        type: str
+        description: Time of this restart as "HH:MM" in the time zone of the server, in quotes.

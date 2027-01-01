@@ -25,8 +25,8 @@ ansible-galaxy collection install -r requirements.yml
 
 | Role | Purpose |
 | --- | --- |
-| `bumuellp.bumsible.host_security` | SSH hardening, admin/login user provisioning, and opt-in UFW firewall rules (auto-skipped inside containers), optionally with SSH on one interface only. |
-| `bumuellp.bumsible.linux_baseline` | Baseline OS package installation, configurable kernel `sysctl` drop-ins, and opt-in automatic security updates (Debian family). |
+| `bumuellp.bumsible.host_security` | SSH hardening, admin/login user provisioning, an optional alert for every SSH login, and opt-in UFW firewall rules (auto-skipped inside containers), optionally with SSH on one interface only. |
+| `bumuellp.bumsible.linux_baseline` | Baseline OS package installation, configurable kernel `sysctl` drop-ins, and opt-in automatic security updates with a restart if one needs it (Debian family). |
 | `bumuellp.bumsible.wireguard_mesh` | Full-mesh WireGuard (`wg0`) key generation, peer discovery across an inventory group, configuration files for clients such as laptops, and conditional kernel module loading. |
 | `bumuellp.bumsible.lxc_nested_containers` | Early-boot systemd unit inside LXC containers for `/dev/kmsg` -> `/dev/console` symlink, `mount --make-rshared /`, and optional device node inspection. |
 | `bumuellp.bumsible.k3s` | Unified K3s installer supporting `k3s_mode: server` and `k3s_mode: agent`, token discovery, optional `LimitMEMLOCK=infinity`, and kubeconfig fetch. |
@@ -118,6 +118,43 @@ Good to know:
 - **A typo in the inventory** doesn't break a running tunnel. Every server loads the new configuration before it saves it. If WireGuard refuses it, for example because the name of an endpoint doesn't exist, the run fails and the old configuration stays.
 - **Hosts that are not part of the run,** such as a server without a public address, need `wireguard_mesh_public_key` in the inventory.
 
+### Alert for every SSH login
+
+`host_security` can send a short text such as `SSH login on web: admin from 203.0.113.7 at 2026-01-31 08:15 UTC` for every login:
+
+```yaml
+host_security_login_alert_urls:
+  - https://ntfy.sh/a-long-random-name
+```
+
+Every address gets the text in a POST request, one after the other. With [Healthchecks.io](https://healthchecks.io), use two addresses of a check that has nothing else to do. The first one reports the login, and the second one turns the check green again. Set its period to the longest possible, or it also reports that there was no login. It drops calls if there are more than 5 per minute, so more than 2 logins in one minute may not all show up:
+
+```yaml
+host_security_login_alert_urls:
+  - https://hc-ping.com/UUID/fail
+  - https://hc-ping.com/UUID
+```
+
+- **It can't lock you out.** The role changes `/etc/pam.d/sshd` and then logs in with a new connection. If that fails, the old file comes back. If the run is interrupted, a timer on the server does it after 5 minutes, also if the server restarts in between. So it needs systemd and a connection over SSH. Later, a login also works if the script is missing or hangs, or if the address doesn't answer.
+- **Ansible is a login, too.** Every run sends at least one alert. `sudo` and the web console of the provider send none.
+- **The addresses are secrets,** because they are enough to send false alerts. On the server, only root can read them. Keep them in Ansible Vault.
+- **Updates of OpenSSH** are installed as before. Only if a new version also changes `/etc/pam.d/sshd`, `unattended-upgrades` skips it and writes "has conffile prompt" into its log. Then run `apt upgrade` and keep your version of the file.
+
+### Automatic updates and restarts
+
+A new kernel is only used after a restart. This restarts the server at 4 in the morning if an update needs it:
+
+```yaml
+linux_baseline_automatic_updates: true
+linux_baseline_automatic_reboot: true
+linux_baseline_automatic_reboot_time: "04:00" # in the time zone of the server
+```
+
+- **Everything has to start by itself** after a restart. Try it once with `reboot`.
+- **Something outside should notice** if the server doesn't come back, for example a service that expects a regular signal from it.
+- **Logged in users:** the server looks for them when it installs the updates, usually between 6 and 7 in the morning, and not again at the time of the restart. If somebody is logged in then, it tries again the next day. Debian 12 only sees logins with a terminal, so not Ansible. `shutdown -c` cancels a planned restart.
+- **Services that need long to stop** get the time from their `TimeoutStopSec`. After 30 minutes, systemd restarts the server anyway.
+
 ### Access patterns for restricted login users
 
 - **Jump hosts**: set `ansible_ssh_common_args='-o ProxyJump=user@bastion:port'` in inventory; no playbook changes needed.
@@ -126,4 +163,4 @@ Good to know:
 
 ## Tests
 
-`ansible-test` checks the syntax and runs `tests/run-*.yml` twice in a container. `tests/ssh-through-wireguard.sh` runs the whole way of a server and a laptop, including a broken tunnel, a lost key and a reboot. It takes some minutes and needs Docker, Ansible and the kernel module of WireGuard.
+`ansible-test` checks the syntax and runs `tests/run-*.yml` twice in a container. `tests/harden-host.sh` breaks the login and interrupts runs, to show that the server goes back by itself. `tests/ssh-through-wireguard.sh` runs the whole way of a server and a laptop, including a broken tunnel, a lost key and a reboot. Both take some minutes and need Docker and Ansible, the second one also the kernel module of WireGuard.

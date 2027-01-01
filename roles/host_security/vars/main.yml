@@ -5,3 +5,7 @@ host_security_root_user: >-
   else 'root' if (ansible_become_method | default('sudo')) == 'su'
   else '' if (host_security_admin_sudo_nopasswd | bool)
   else host_security_admin_user }}
+
+# "optional" and the time limit: a script that is missing, broken or slow never prevents a login
+host_security_login_alert_pam_line: >-
+  session optional pam_exec.so quiet type=open_session /usr/bin/timeout 5 /usr/local/sbin/bumsible-login-alert

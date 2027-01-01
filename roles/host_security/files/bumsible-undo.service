@@ -1,0 +1,9 @@
+[Unit]
+Description=Put back the old files for SSH logins
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/bumsible-undo now
+# For example if the disk is full
+Restart=on-failure
+RestartSec=1min
